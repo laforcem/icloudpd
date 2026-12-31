@@ -6,7 +6,9 @@ at the web UI are simulated; every wait of icloudpd gives that person a turn.
 """
 
 import tempfile
+import threading
 from collections.abc import Callable
+from time import sleep as real_sleep
 from typing import Any
 from unittest import TestCase, mock
 
@@ -87,6 +89,9 @@ class SignInRetriesTestCase(TestCase):
         """One pass of watch mode; `entered` is what somebody types in the web UI, in order"""
 
         def person(_seconds: float) -> None:
+            if threading.current_thread() is not threading.main_thread():
+                real_sleep(0.01)  # a thread another test left behind
+                return
             self.asked.append((self.exchange.get_status(), self.exchange.get_error()))
             if not entered:
                 raise NobodyThere
@@ -94,6 +99,7 @@ class SignInRetriesTestCase(TestCase):
             if given == START:
                 self.assertTrue(self.exchange.confirm_login())
                 return
+            self.exchange.trigger_mfa()  # this fork sends a code only after Start 2FA
             self.assertEqual(self.exchange.set_payload(given), bool(given))
 
         def save(_user: str, password: str) -> None:
@@ -118,7 +124,10 @@ class SignInRetriesTestCase(TestCase):
                 # with --only-print-filenames leaves disabled
                 return _process_all_users_once(*config, create_logger(config[0]), self.exchange)
             finally:
-                self.notifications = notify.call_count
+                # the calls for a person; "code accepted" is only feedback
+                self.notifications = sum(
+                    call.args[2].event_type == "session_expired" for call in notify.call_args_list
+                )
 
     def test_refused_password_from_the_keyring_is_sent_once(self) -> None:
         providers = ["--password-provider", "keyring", "--password-provider", "webui"]

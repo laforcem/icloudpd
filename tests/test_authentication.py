@@ -58,8 +58,6 @@ class AuthenticationTestCase(TestCase):
                     StatusExchange(),
                     "bad_username",
                     lambda: None,
-                    lambda: None,
-                    lambda error: None,
                     None,
                     cookie_dir,
                     "EC5646DE-9423-11E8-BF21-14109FE0B321",
@@ -380,8 +378,6 @@ class AuthenticationTestCase(TestCase):
                 StatusExchange(),
                 "jdoe@gmail.com",
                 lambda: None,
-                lambda: None,
-                lambda error: None,
                 None,
                 cookie_dir,
                 "EC5646DE-9423-11E8-BF21-14109FE0B321",
@@ -720,7 +716,7 @@ class AuthenticationTestCase(TestCase):
 
             self.assertEqual(0, cass.play_count, "requests to Apple")
 
-        self.assertIn("Expected NO_INPUT_NEEDED, but got NEED_MFA", str(context.exception))
+        self.assertIn("Expected IDLE, but got AWAITING_MFA_TRIGGER", str(context.exception))
         password_reader.assert_not_called()
         notificator.assert_not_called()
 

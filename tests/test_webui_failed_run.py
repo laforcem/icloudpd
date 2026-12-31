@@ -3,7 +3,8 @@
 import logging
 import os
 import tempfile
-from typing import NoReturn
+import threading
+from time import sleep as real_sleep
 from unittest import TestCase, mock
 
 from icloudpd.base import run_with_configs
@@ -29,7 +30,10 @@ class WebUIFailedRunTestCase(TestCase):
         client = create_app(logging.getLogger("test"), status_exchange).test_client()
         pages: list[str] = []
 
-        def look_and_stop(_seconds: float) -> NoReturn:
+        def look_and_stop(seconds: float) -> None:
+            if threading.current_thread() is not threading.main_thread():
+                real_sleep(seconds)  # a thread another test left behind
+                return
             pages.append(client.get("/status").get_data(as_text=True))
             raise KeyboardInterrupt
 

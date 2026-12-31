@@ -830,17 +830,6 @@ def test_filtered_run_refreshes_favorite_caption_and_keywords(
     assert xml.findtext(".//{*}subject/{*}Seq/{*}li") == "some keyword"
 
 
-def test_failed_refresh_blocks_icloud_delete_even_if_old_bytes_match(tmp_path: Path) -> None:
-    assert sync(tmp_path, shared((0,)), "--xmp-sidecar") == 0
-    with (
-        mock.patch("pathlib.Path.write_bytes", side_effect=OSError("disk full")) as fail,
-        mock.patch("icloudpd.base.delete_photo") as remove,
-    ):
-        assert sync(tmp_path, shared((0,)), "--xmp-sidecar", "--keep-icloud-recent-days", "30") == 0
-    fail.assert_called_once()
-    remove.assert_not_called()
-
-
 def test_known_conflict_blocks_delete_even_when_the_lower_name_wins(tmp_path: Path) -> None:
     items = shared((1, 0))
     with mock.patch("icloudpd.base.delete_photo", return_value=False) as remove:

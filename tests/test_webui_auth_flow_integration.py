@@ -66,11 +66,11 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
                         status_exchange,
                         USERNAME,
                         lambda: None,
-                        lambda: accepted.append(None),
-                        lambda error: rejected.append(error),
                         None,
                         cookie_dir,
                         CLIENT_ID,
+                        notify_mfa_accepted=lambda: accepted.append(None),
+                        notify_mfa_rejected=lambda error: rejected.append(error),
                     )
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
@@ -123,11 +123,11 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
                         status_exchange,
                         USERNAME,
                         lambda: None,
-                        lambda: accepted.append(None),
-                        lambda error: rejected.append(error),
                         None,
                         cookie_dir,
                         CLIENT_ID,
+                        notify_mfa_accepted=lambda: accepted.append(None),
+                        notify_mfa_rejected=lambda error: rejected.append(error),
                     )
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)

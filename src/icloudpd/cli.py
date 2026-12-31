@@ -765,6 +765,19 @@ def map_to_config(user_ns: argparse.Namespace) -> UserConfig:
         skip_created_before=get("skip_created_before"),
         skip_created_after=get("skip_created_after"),
         skip_photos=get("skip_photos"),
+        prune_orphans=get("prune_orphans"),
+        prune_orphans_adopt_existing=get("prune_orphans_adopt_existing"),
+        live_photo_directory=get("live_photo_directory"),
+        screenshot_directory=get("screenshot_directory"),
+        video_directory=get("video_directory"),
+        delete_list=pathlib.Path(get("delete_list")) if get("delete_list") else None,
+        delete_list_max=get("delete_list_max"),
+        delete_list_allow_undated=get("delete_list_allow_undated"),
+        skip_screenshots=get("skip_screenshots"),
+        exclude_filenames=tuple(get("exclude_filenames") or ()),
+        temp_suffix=validate_temp_suffix(get("temp_suffix")),
+        xmp_sidecar_only=get("xmp_sidecar_only"),
+        ignore_indexing_state=get("ignore_indexing_state"),
     )
 
 

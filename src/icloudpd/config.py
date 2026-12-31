@@ -18,7 +18,7 @@ from pyicloud_ipd.version_size import AssetVersionSize, LivePhotoVersionSize
 class _DefaultConfig:
     directory: str
     auth_only: bool
-    adp_web_access: bool
+    adp_web_access: bool = False
     cookie_directory: str
     state_directory: str | None
     require_mount_marker: bool

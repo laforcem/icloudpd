@@ -29,7 +29,7 @@ class OnlyPrintFilenamesErrorsTestCase(TestCase):
 
     @staticmethod
     def ends_with(result: int) -> Callable[..., int]:
-        def run(_config: Any, _users: Any, logger: Any, _exchange: Any) -> int:
+        def run(_config: Any, _users: Any, logger: Any, _exchange: Any, *_: Any) -> int:
             logger.debug("a request with private data")
             logger.info("Processing user: jdoe@example.com")
             print("2026/01/01/IMG_1.JPG")
@@ -49,7 +49,7 @@ class OnlyPrintFilenamesErrorsTestCase(TestCase):
         self.assertEqual((result, out, err), (0, "2026/01/01/IMG_1.JPG\n", ""))
 
     def test_only_the_last_errors_are_shown(self) -> None:
-        def run(_config: Any, _users: Any, logger: Any, _exchange: Any) -> int:
+        def run(_config: Any, _users: Any, logger: Any, _exchange: Any, *_: Any) -> int:
             for number in range(50):
                 logger.error("error %d", number)
             return 1

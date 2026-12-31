@@ -33,6 +33,7 @@ def files_in(directory: str) -> list[str]:
     return sorted(
         os.path.relpath(os.path.join(root, name), directory).replace(os.sep, "/")
         for root, _, names in os.walk(directory)
+        if os.path.basename(root) != ".icloudpd"  # the asset manifest
         for name in names
     )
 

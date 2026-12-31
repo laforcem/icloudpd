@@ -232,3 +232,7 @@ def serve_app(
     logger.disabled = False
     logger.info("Open http://localhost:%d/ to enter your password or MFA code.", port)
     return waitress.serve(create_app(logger, _status_exchange), host=host, port=port)
+
+
+# name used by this fork's callers
+build_app = create_app

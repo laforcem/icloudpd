@@ -221,8 +221,6 @@ def test_core_single_run_publishes() -> None:
             MagicMock(),
             MagicMock(),
             MagicMock(),
-            MagicMock(),
-            MagicMock(),
             registry=r,
         )
     assert code == 0
@@ -250,8 +248,6 @@ def test_core_single_run_auth_failure_clears_slot() -> None:
             global_config,
             user_config,
             {},
-            MagicMock(),
-            MagicMock(),
             MagicMock(),
             MagicMock(),
             MagicMock(),

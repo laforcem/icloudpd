@@ -18,10 +18,6 @@ class WebUIStatusTestCase(TestCase):
                 "user@example.com",
                 "--password",
                 "icloud-secret-1",
-                "--smtp-username",
-                "mail@example.com",
-                "--smtp-password",
-                "smtp-secret-2",
             ]
         )
         status_exchange = StatusExchange()
@@ -34,7 +30,6 @@ class WebUIStatusTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertIn("user@example.com", page)
-        self.assertIn("mail@example.com", page)
         self.assertIn("password_providers", page)
         self.assertNotIn("icloud-secret-1", page)
         self.assertNotIn("smtp-secret-2", page)

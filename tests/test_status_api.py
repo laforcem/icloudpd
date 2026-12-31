@@ -65,7 +65,7 @@ class StatusApiTestCase(FreshActivityLogTestCase):
         _, client = make_client(api=True)
         answer = client.get("/api/status").get_json()
         self.assertEqual(answer["state"], "idle")
-        self.assertEqual(answer["status"], "no_input_needed")
+        self.assertEqual(answer["status"], "idle")
         self.assertEqual(
             set(answer["progress"]),
             {"photos_count", "photos_counter", "photos_percent", "last_message", "waiting_seconds"},
@@ -113,7 +113,7 @@ class StatusApiTestCase(FreshActivityLogTestCase):
     def test_waiting_for_input(self) -> None:
         exchange, client = make_client(api=True)
         exchange.replace_status(Status.IDLE, Status.AWAITING_MFA_TRIGGER)
-        self.assertEqual(client.get("/api/status").get_json()["state"], "need_mfa")
+        self.assertEqual(client.get("/api/status").get_json()["state"], "awaiting_mfa_trigger")
 
     def test_the_apple_id_is_not_part_of_the_answer(self) -> None:
         exchange, client = make_client(api=True)

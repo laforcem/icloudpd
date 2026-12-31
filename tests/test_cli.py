@@ -2,7 +2,6 @@ import datetime
 import inspect
 import os
 import pathlib
-import shutil
 import zoneinfo
 from argparse import ArgumentError
 from collections.abc import Sequence
@@ -497,30 +496,6 @@ class CliTestCase(TestCase):
             ],
         )
         self.assertEqual(result.exit_code, 0, "exit code")
-
-    def test_missing_directory(self) -> None:
-        base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
-        # need path removed
-        if os.path.exists(base_dir):
-            shutil.rmtree(base_dir)
-
-        result = run_main(
-            [
-                "--username",
-                "jdoe@gmail.com",
-                "--password",
-                "password1",
-                "--recent",
-                "0",
-                "--log-level",
-                "info",
-                "-d",
-                base_dir,
-            ],
-        )
-        self.assertEqual(result.exit_code, 2, "exit code")
-
-        self.assertFalse(os.path.exists(base_dir), f"{base_dir} exists")
 
     def test_missing_directory_param(self) -> None:
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])

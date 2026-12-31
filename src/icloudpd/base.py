@@ -2535,13 +2535,16 @@ def core_single_run(
                     )
                     manifest_handle = (
                         manifest.open(logger, directory, state_directory)
+                        # a dry run writes nothing; deletion sync works on an in-memory copy
                         if not global_config.only_print_filenames
+                        and (user_config.sync_deletions or not user_config.dry_run)
                         else None
                     )
                     if (
                         state_directory is not None
                         and manifest_handle is None
                         and not global_config.only_print_filenames
+                        and (user_config.sync_deletions or not user_config.dry_run)
                     ):
                         logger.error(
                             "Could not open the asset manifest in state_directory %s; "
