@@ -4,7 +4,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 def session_expired_text(username: str, message: str) -> str:
-    return f"\U0001F510 {username}: {message}"
+    return f"\U0001f510 {username}: {message}"
 
 
 def start_2fa_keyboard() -> InlineKeyboardMarkup:
@@ -68,7 +68,7 @@ def force_reauth_keyboard(username: str) -> InlineKeyboardMarkup:
 
 
 def library_mount_missing_text(username: str, message: str) -> str:
-    return f"\U0001F6AB {username}: {message} Remount the library, then tap below to re-check."
+    return f"\U0001f6ab {username}: {message} Remount the library, then tap below to re-check."
 
 
 def library_mount_restored_text(username: str, message: str) -> str:

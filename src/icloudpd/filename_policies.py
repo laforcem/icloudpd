@@ -1,6 +1,6 @@
 """Filename building utilities with policy application"""
 
-from typing import Callable
+from collections.abc import Callable
 
 from foundation.core import partial_2_1
 from pyicloud_ipd.file_match import FileMatchPolicy

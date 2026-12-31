@@ -18,7 +18,7 @@ class FakeAsset:
     def __init__(self, record_name: str = "REC1", tag: str = "tag1") -> None:
         self.id = record_name
         self.filename = "IMG_1.JPG"
-        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc)
+        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC)
         self._asset_record = {"recordName": record_name, "recordChangeTag": tag}
 
 

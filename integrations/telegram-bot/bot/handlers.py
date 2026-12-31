@@ -151,7 +151,7 @@ async def handle_message(
 
     try:
         success, error, username = await asyncio.wait_for(future, timeout=result_timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         state.stop_awaiting_code(chat_id)
         await message.answer(
             code_failed_text("Timed out waiting for verification result"),

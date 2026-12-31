@@ -5,7 +5,7 @@ import pathlib
 import shutil
 import zoneinfo
 from argparse import ArgumentError
-from typing import Sequence, Tuple
+from collections.abc import Sequence
 from unittest import TestCase
 
 import pytest
@@ -190,7 +190,16 @@ class CliTestCase(TestCase):
             )
             self.assertEqual(
                 parse(
-                    ["--directory", "abc", "--username", "u1", "--username", "u2", "--directory", "def"]
+                    [
+                        "--directory",
+                        "abc",
+                        "--username",
+                        "u1",
+                        "--username",
+                        "u2",
+                        "--directory",
+                        "def",
+                    ]
                 ),
                 (
                     GlobalConfig(
@@ -413,7 +422,7 @@ class CliTestCase(TestCase):
     def test_log_levels(self) -> None:
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
 
-        parameters: Sequence[Tuple[str, Sequence[str], Sequence[str]]] = [
+        parameters: Sequence[tuple[str, Sequence[str], Sequence[str]]] = [
             ("debug", ["DEBUG", "INFO"], []),
             ("info", ["INFO"], ["DEBUG"]),
             ("error", [], ["DEBUG", "INFO"]),
@@ -640,9 +649,7 @@ def test_cli_arg_overrides_config_file_value(tmp_path: pathlib.Path) -> None:
             "users": [{"username": "you@icloud.com"}],
         },
     )
-    _global_config, user_configs = parse(
-        ["--config", config_path, "--directory", "/override"]
-    )
+    _global_config, user_configs = parse(["--config", config_path, "--directory", "/override"])
     assert user_configs[0].directory == "/override"
 
 
@@ -822,9 +829,7 @@ def test_cli_reports_clear_error_when_run_with_configs_raises_config_file_error(
     import icloudpd.cli as cli_module
     from icloudpd.config_file import ConfigFileError
 
-    def _raise_config_file_error(
-        _global_config: GlobalConfig, _user_configs: object
-    ) -> int:
+    def _raise_config_file_error(_global_config: GlobalConfig, _user_configs: object) -> int:
         raise ConfigFileError("password_file '/run/secrets/missing' could not be read")
 
     monkeypatch.setattr(cli_module, "run_with_configs", _raise_config_file_error)

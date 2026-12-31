@@ -1,14 +1,10 @@
 import datetime
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from functools import partial
 from operator import is_, not_
 from typing import (
-    Callable,
-    Container,
-    Iterable,
     List,
-    Mapping,
     NamedTuple,
-    Sequence,
     Tuple,
     TypeVar,
 )
@@ -74,15 +70,15 @@ is_none = partial(is_, None)
 
 is_not_none = compose(not_, is_none)
 
-empty_pairs: Callable[[Iterable[Tuple[T_in, T_out]]], Iterable[Tuple[T_in, T_out]]] = partial(
+empty_pairs: Callable[[Iterable[tuple[T_in, T_out]]], Iterable[tuple[T_in, T_out]]] = partial(
     filter, compose(is_none, snd)
 )
-keys_from_pairs: Callable[[Iterable[Tuple[T_in, T_out]]], Iterable[T_in]] = partial(map, fst)
-keys_for_empty_values: Callable[[Iterable[Tuple[T_in, T_out]]], Iterable[T_in]] = compose(
+keys_from_pairs: Callable[[Iterable[tuple[T_in, T_out]]], Iterable[T_in]] = partial(map, fst)
+keys_for_empty_values: Callable[[Iterable[tuple[T_in, T_out]]], Iterable[T_in]] = compose(
     keys_from_pairs, empty_pairs
 )
 
-non_empty_pairs: Callable[[Iterable[Tuple[T_in, T_out | None]]], Iterable[Tuple[T_in, T_out]]] = (
+non_empty_pairs: Callable[[Iterable[tuple[T_in, T_out | None]]], Iterable[tuple[T_in, T_out]]] = (
     partial(filter, compose(is_not_none, snd))
 )
 
@@ -103,7 +99,7 @@ def split_with_alternatives(splitter: Container[_T], inp: Iterable[_T]) -> Seque
     >>> split_with_alternatives([2, 4], [1, 2, 3, 2, 5, 4, 6])
     [[1], [2, 3], [2, 5], [4, 6]]
     """
-    result: List[List[_T]] = [[]]
+    result: list[list[_T]] = [[]]
     for item in inp:
         if item in splitter:
             #  add group
@@ -115,7 +111,7 @@ def split_with_alternatives(splitter: Container[_T], inp: Iterable[_T]) -> Seque
     return result
 
 
-def two_tuple(k: _T, v: _T2) -> Tuple[_T, _T2]:
+def two_tuple(k: _T, v: _T2) -> tuple[_T, _T2]:
     """Converts two positional arguments into tuple
     >>> two_tuple(1, 2)
     (1, 2)

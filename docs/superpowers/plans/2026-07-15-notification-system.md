@@ -247,9 +247,7 @@ def notify(
     except OSError as ex:
         logger.warning("Could not run notification script %s: %s", script_path, ex)
     except subprocess.TimeoutExpired:
-        logger.warning(
-            "Notification script %s timed out after %.1fs", script_path, timeout_s
-        )
+        logger.warning("Notification script %s timed out after %.1fs", script_path, timeout_s)
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
@@ -503,13 +501,13 @@ Update the remaining `--notification-script` argument's help text to reflect its
 In `src/icloudpd/cli.py`, in `map_to_config`, delete these 7 lines:
 
 ```python
-        smtp_username=user_ns.smtp_username,
-        smtp_password=user_ns.smtp_password,
-        smtp_host=user_ns.smtp_host,
-        smtp_port=user_ns.smtp_port,
-        smtp_no_tls=user_ns.smtp_no_tls,
-        notification_email=user_ns.notification_email,
-        notification_email_from=user_ns.notification_email_from,
+smtp_username = (user_ns.smtp_username,)
+smtp_password = (user_ns.smtp_password,)
+smtp_host = (user_ns.smtp_host,)
+smtp_port = (user_ns.smtp_port,)
+smtp_no_tls = (user_ns.smtp_no_tls,)
+notification_email = (user_ns.notification_email,)
+notification_email_from = (user_ns.notification_email_from,)
 ```
 
 Keep `notification_script=user_ns.notification_script,`.
@@ -629,13 +627,13 @@ git commit -m "test: migrate 2FA-expiry test to assert structured JSON event del
 In `tests/test_cli.py`, this exact 7-line block appears three times (once per `UserConfig(...)` test fixture):
 
 ```python
-                            smtp_username=None,
-                            smtp_password=None,
-                            smtp_host="smtp.gmail.com",
-                            smtp_port=587,
-                            smtp_no_tls=False,
-                            notification_email=None,
-                            notification_email_from=None,
+smtp_username = (None,)
+smtp_password = (None,)
+smtp_host = ("smtp.gmail.com",)
+smtp_port = (587,)
+smtp_no_tls = (False,)
+notification_email = (None,)
+notification_email_from = (None,)
 ```
 
 Delete all three occurrences (use a find-and-replace-all across the file — the text is byte-identical at each of the three sites, so a single `replace_all` edit handles all of them). Leave the following line (`notification_script=None,`) untouched at each site.
@@ -645,7 +643,7 @@ Delete all three occurrences (use a find-and-replace-all across the file — the
 In `tests/helpers/__init__.py`, in `clean_boolean_args`, remove this line from the `boolean_flags` set:
 
 ```python
-        "--smtp-no-tls",
+("--smtp-no-tls",)
 ```
 
 - [ ] **Step 3: Run the full test suite**

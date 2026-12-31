@@ -15,8 +15,8 @@ import datetime
 import logging
 import os
 import sqlite3
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Iterator, Sequence
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS downloaded_assets (
@@ -117,7 +117,7 @@ def close(handle: ManifestHandle) -> None:
 
 
 def _now_utc_iso() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return datetime.datetime.now(datetime.UTC).isoformat()
 
 
 def record_seen(

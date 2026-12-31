@@ -8,9 +8,10 @@ only support --recent, which cli() and run_with_configs reject together with
 import os
 import shutil
 import sqlite3
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any
 from unittest.mock import patch
 
 import pytest

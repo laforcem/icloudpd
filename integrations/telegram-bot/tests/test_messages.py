@@ -106,7 +106,7 @@ def test_library_mount_missing_text_includes_username_and_message() -> None:
 
     assert "jdoe@icloud.com" in text
     assert "library not mounted" in text
-    assert text.startswith("\U0001F6AB")
+    assert text.startswith("\U0001f6ab")
 
 
 def test_library_mount_restored_text_includes_username_and_message() -> None:

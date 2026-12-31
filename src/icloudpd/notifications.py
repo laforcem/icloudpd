@@ -33,7 +33,7 @@ class NotificationEvent:
 
 
 def _now_utc_iso() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return datetime.datetime.now(datetime.UTC).isoformat()
 
 
 def build_event(
@@ -81,7 +81,5 @@ def notify(
     except OSError as ex:
         logger.warning("Could not run notification script %s: %s", script_path, ex)
     except subprocess.TimeoutExpired:
-        logger.warning(
-            "Notification script %s timed out after %.1fs", script_path, timeout_s
-        )
+        logger.warning("Notification script %s timed out after %.1fs", script_path, timeout_s)
     return False

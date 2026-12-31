@@ -432,7 +432,9 @@ def all_records(handle: ManifestHandle) -> Iterator[ManifestRow]:
         yield ManifestRow(*row)
 
 
-def prune(logger: logging.Logger, handle: ManifestHandle, record_name: str, local_path: str) -> None:
+def prune(
+    logger: logging.Logger, handle: ManifestHandle, record_name: str, local_path: str
+) -> None:
     try:
         handle.connection.execute(
             "DELETE FROM downloaded_assets WHERE record_name = ? AND local_path = ?",
@@ -757,22 +759,20 @@ In `src/icloudpd/base.py`, inside `download_builder` (unaffected by Task 5's `co
 Replace with:
 
 ```python
-        if file_exists:
-            if file_match_policy == FileMatchPolicy.NAME_SIZE_DEDUP_WITH_SUFFIX:
-                # for later: this crashes if download-size medium is specified
-                file_size = os.stat(original_download_path or download_path).st_size
-                photo_size = version.size
-                if file_size != photo_size:
-                    download_path = (f"-{photo_size}.").join(download_path.rsplit(".", 1))
-                    logger.debug("%s deduplicated", truncate_middle(download_path, 96))
-                    file_exists = os.path.isfile(download_path)
-            if file_exists:
-                counter.increment()
-                logger.debug("%s already exists", truncate_middle(download_path, 96))
-                if manifest_handle is not None:
-                    manifest.record_seen(
-                        logger, manifest_handle, photo.id, download_path, version.size
-                    )
+if file_exists:
+    if file_match_policy == FileMatchPolicy.NAME_SIZE_DEDUP_WITH_SUFFIX:
+        # for later: this crashes if download-size medium is specified
+        file_size = os.stat(original_download_path or download_path).st_size
+        photo_size = version.size
+        if file_size != photo_size:
+            download_path = (f"-{photo_size}.").join(download_path.rsplit(".", 1))
+            logger.debug("%s deduplicated", truncate_middle(download_path, 96))
+            file_exists = os.path.isfile(download_path)
+    if file_exists:
+        counter.increment()
+        logger.debug("%s already exists", truncate_middle(download_path, 96))
+        if manifest_handle is not None:
+            manifest.record_seen(logger, manifest_handle, photo.id, download_path, version.size)
 ```
 
 Then find:
@@ -806,33 +806,31 @@ Then find:
 Replace with:
 
 ```python
-                if download_result:
-                    from foundation.core import compose
-                    from foundation.string_utils import endswith, lower
+if download_result:
+    from foundation.core import compose
+    from foundation.string_utils import endswith, lower
 
-                    is_jpeg = compose(endswith((".jpg", ".jpeg")), lower)
+    is_jpeg = compose(endswith((".jpg", ".jpeg")), lower)
 
-                    if (
-                        not dry_run
-                        and set_exif_datetime
-                        and is_jpeg(filename)
-                        and not exif_datetime.get_photo_exif(logger, download_path)
-                    ):
-                        # %Y:%m:%d looks wrong, but it's the correct format
-                        date_str = created_date.strftime("%Y-%m-%d %H:%M:%S%z")
-                        logger.debug("Setting EXIF timestamp for %s: %s", download_path, date_str)
-                        exif_datetime.set_photo_exif(
-                            logger,
-                            download_path,
-                            created_date.strftime("%Y:%m:%d %H:%M:%S"),
-                        )
-                    if not dry_run:
-                        download.set_utime(download_path, created_date)
-                        if manifest_handle is not None:
-                            manifest.record_seen(
-                                logger, manifest_handle, photo.id, download_path, version.size
-                            )
-                    logger.info("Downloaded %s", truncated_path)
+    if (
+        not dry_run
+        and set_exif_datetime
+        and is_jpeg(filename)
+        and not exif_datetime.get_photo_exif(logger, download_path)
+    ):
+        # %Y:%m:%d looks wrong, but it's the correct format
+        date_str = created_date.strftime("%Y-%m-%d %H:%M:%S%z")
+        logger.debug("Setting EXIF timestamp for %s: %s", download_path, date_str)
+        exif_datetime.set_photo_exif(
+            logger,
+            download_path,
+            created_date.strftime("%Y:%m:%d %H:%M:%S"),
+        )
+    if not dry_run:
+        download.set_utime(download_path, created_date)
+        if manifest_handle is not None:
+            manifest.record_seen(logger, manifest_handle, photo.id, download_path, version.size)
+    logger.info("Downloaded %s", truncated_path)
 ```
 
 Note the `not dry_run` guard on the freshly-downloaded case: a dry run never actually writes the file, so recording it would misrepresent real filesystem state (see spec's Write path section). The already-exists case has no such guard because the file genuinely exists on disk regardless of `dry_run`.
@@ -867,46 +865,44 @@ git commit -m "feat: record manifest rows for primary downloads and existing fil
 Add to `tests/test_manifest_integration.py`:
 
 ```python
-    def test_live_photo_video_component_gets_its_own_manifest_row(self) -> None:
-        base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
+def test_live_photo_video_component_gets_its_own_manifest_row(self) -> None:
+    base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
 
-        files_to_create: list = []
-        files_to_download = [
-            ("2020/09/28", "IMG_3148.HEIC"),
-            ("2020/09/28", "IMG_3148_HEVC.MOV"),
-        ]
+    files_to_create: list = []
+    files_to_download = [
+        ("2020/09/28", "IMG_3148.HEIC"),
+        ("2020/09/28", "IMG_3148_HEVC.MOV"),
+    ]
 
-        data_dir, _result = run_icloudpd_test(
-            self.assertEqual,
-            self.root_path,
-            base_dir,
-            "download_live_photos.yml",
-            files_to_create,
-            files_to_download,
-            [
-                "--username",
-                "jdoe@gmail.com",
-                "--password",
-                "password1",
-                "--recent",
-                "1",
-                "--no-progress-bar",
-                "--threads-num",
-                "1",
-            ],
-        )
+    data_dir, _result = run_icloudpd_test(
+        self.assertEqual,
+        self.root_path,
+        base_dir,
+        "download_live_photos.yml",
+        files_to_create,
+        files_to_download,
+        [
+            "--username",
+            "jdoe@gmail.com",
+            "--password",
+            "password1",
+            "--recent",
+            "1",
+            "--no-progress-bar",
+            "--threads-num",
+            "1",
+        ],
+    )
 
-        rows = self._manifest_rows(data_dir)
-        by_record: dict[str, set[str]] = {}
-        for record_name, path, _size in rows:
-            by_record.setdefault(record_name, set()).add(os.path.relpath(path, data_dir))
+    rows = self._manifest_rows(data_dir)
+    by_record: dict[str, set[str]] = {}
+    for record_name, path, _size in rows:
+        by_record.setdefault(record_name, set()).add(os.path.relpath(path, data_dir))
 
-        # Both the still image and its Live Photo video share one recordName
-        # but must appear as two distinct manifest rows.
-        matching = [paths for paths in by_record.values() if len(paths) >= 2]
-        self.assertTrue(
-            matching, f"expected one recordName with 2+ local paths, got: {by_record}"
-        )
+    # Both the still image and its Live Photo video share one recordName
+    # but must appear as two distinct manifest rows.
+    matching = [paths for paths in by_record.values() if len(paths) >= 2]
+    self.assertTrue(matching, f"expected one recordName with 2+ local paths, got: {by_record}")
 ```
 
 This reuses the `download_live_photos.yml` cassette already used by `tests/test_download_live_photos.py` — check its exact `files_to_download` values and CLI args there first:

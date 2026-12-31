@@ -1,7 +1,7 @@
 import logging
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 from unittest import TestCase
 
 import pytest

@@ -20,8 +20,9 @@ time, since the username is needed immediately as an identity key;
 password may rotate underneath a long-running watch loop.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, List, Sequence
+from typing import Any
 
 import yaml
 
@@ -38,6 +39,7 @@ _LOWERCASE_FIELDS = {
     "live_photo_size",
     "live_photo_mov_filename_policy",
     "align_raw",
+    "login_confirmation",
     "file_match_policy",
 }
 
@@ -56,7 +58,13 @@ _ALLOWED_USER_KEYS = set(USER_OPTION_DEFAULTS.keys()) | {
 # as a Python bool is almost certainly the "Norway problem": an unquoted
 # yes/no/on/off/true/false value that YAML 1.1 silently coerced to a bool
 # instead of the string the user meant.
-_GLOBAL_BOOL_FIELDS = {"use_os_locale", "only_print_filenames", "no_progress_bar"}
+_GLOBAL_BOOL_FIELDS = {
+    "use_os_locale",
+    "only_print_filenames",
+    "no_progress_bar",
+    "webui_api",
+    "mfa_auto_push",
+}
 _USER_BOOL_FIELDS = {
     "auth_only",
     "list_albums",
@@ -74,6 +82,13 @@ _USER_BOOL_FIELDS = {
     "notification_forwarder",
     "require_mount_marker",
     "sync_deletions",
+    "adp_web_access",
+    "prune_orphans",
+    "prune_orphans_adopt_existing",
+    "delete_list_allow_undated",
+    "skip_screenshots",
+    "xmp_sidecar_only",
+    "ignore_indexing_state",
 }
 
 
@@ -83,20 +98,18 @@ class ConfigFileError(ValueError):
 
 @dataclass
 class RawConfigFile:
-    app: Dict[str, Any]
-    all_users: Dict[str, Any]
-    users: List[Dict[str, Any]]
+    app: dict[str, Any]
+    all_users: dict[str, Any]
+    users: list[dict[str, Any]]
 
 
-def _coerce_scalar_fields(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _coerce_scalar_fields(raw: dict[str, Any]) -> dict[str, Any]:
     coerced = dict(raw)
     for field in _LOWERCASE_FIELDS:
         if field in coerced and isinstance(coerced[field], str):
             coerced[field] = coerced[field].lower()
     if "sizes" in coerced and isinstance(coerced["sizes"], list):
-        coerced["sizes"] = [
-            v.lower() if isinstance(v, str) else v for v in coerced["sizes"]
-        ]
+        coerced["sizes"] = [v.lower() if isinstance(v, str) else v for v in coerced["sizes"]]
     if "password_providers" in coerced and isinstance(coerced["password_providers"], list):
         coerced["password_providers"] = [
             v.lower() if isinstance(v, str) else v for v in coerced["password_providers"]
@@ -112,7 +125,7 @@ def _coerce_scalar_fields(raw: Dict[str, Any]) -> Dict[str, Any]:
     return coerced
 
 
-def _validate_user_entry(entry: Dict[str, Any], index: int) -> None:
+def _validate_user_entry(entry: dict[str, Any], index: int) -> None:
     if "password" in entry:
         raise ConfigFileError(
             f"users[{index}]: literal `password` is not supported in the config file — "
@@ -136,12 +149,12 @@ def _read_username_file(path: str, index: int) -> str:
         with open(path, encoding="utf-8") as f:
             return f.read().strip()
     except OSError as e:
-        raise ConfigFileError(f"users[{index}]: username_file {path!r} could not be read: {e}") from e
+        raise ConfigFileError(
+            f"users[{index}]: username_file {path!r} could not be read: {e}"
+        ) from e
 
 
-def _validate_known_keys(
-    location: str, entry: Dict[str, Any], allowed: set[str]
-) -> None:
+def _validate_known_keys(location: str, entry: dict[str, Any], allowed: set[str]) -> None:
     unknown = sorted(set(entry.keys()) - allowed)
     if unknown:
         raise ConfigFileError(
@@ -150,14 +163,14 @@ def _validate_known_keys(
         )
 
 
-def _validate_bool_mistyping(location: str, entry: Dict[str, Any], bool_fields: set[str]) -> None:
+def _validate_bool_mistyping(location: str, entry: dict[str, Any], bool_fields: set[str]) -> None:
     for field, value in entry.items():
         if isinstance(value, bool) and field not in bool_fields:
             raise ConfigFileError(
                 f"{location}: `{field}` was parsed as the YAML boolean {value!r}, but this "
                 "field expects a string/other value, not true/false. This is usually the "
-                "YAML \"Norway problem\": unquoted words like yes/no/on/off/true/false are "
-                f"parsed as booleans. Quote the value instead, e.g. `{field}: \"{'yes' if value else 'no'}\"`."
+                'YAML "Norway problem": unquoted words like yes/no/on/off/true/false are '
+                f'parsed as booleans. Quote the value instead, e.g. `{field}: "{"yes" if value else "no"}"`.'
             )
 
 
@@ -186,7 +199,7 @@ def load_config_file(path: str) -> RawConfigFile:
     _validate_known_keys("all_users", all_users, _ALLOWED_USER_KEYS)
     _validate_bool_mistyping("all_users", all_users, _USER_BOOL_FIELDS)
 
-    users: List[Dict[str, Any]] = []
+    users: list[dict[str, Any]] = []
     for index, entry in enumerate(raw.get("users") or []):
         _validate_user_entry(entry, index)
         coerced_entry = _coerce_scalar_fields(entry)
@@ -201,11 +214,11 @@ def load_config_file(path: str) -> RawConfigFile:
     return RawConfigFile(app=app, all_users=all_users, users=users)
 
 
-def merge_user_dict(all_users: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
+def merge_user_dict(all_users: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     """A user entry's own keys override the shared `all_users` defaults, field by field."""
     return {**all_users, **user}
 
 
-def dump_resolved_config(app: Dict[str, Any], users: Sequence[Dict[str, Any]]) -> str:
+def dump_resolved_config(app: dict[str, Any], users: Sequence[dict[str, Any]]) -> str:
     """Serialize the fully-resolved configuration for `--print-config`."""
     return yaml.safe_dump({"app": app, "users": list(users)}, sort_keys=False)

@@ -2,7 +2,7 @@
 
 import datetime
 import re
-from typing import Sequence
+from collections.abc import Sequence
 
 
 def truncate_middle(string: str, length: int) -> str:
@@ -28,7 +28,7 @@ def parse_timedelta(
     >>> parse_timedelta("2d")
     datetime.timedelta(days=2)
     """
-    m = re.match(r"(\d+)([dD]{1})", formatted)
+    m = re.fullmatch(r"(\d+)([dD])", formatted)
     if m is not None and m.lastindex is not None and m.lastindex == 2:
         return datetime.timedelta(days=float(m.group(1)))
     return None

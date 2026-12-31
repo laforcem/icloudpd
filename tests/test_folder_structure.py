@@ -2,7 +2,6 @@ import inspect
 import locale
 import os
 import sys
-from typing import List, Tuple
 from unittest import TestCase
 
 import pytest
@@ -13,16 +12,15 @@ from tests.helpers import (
 )
 
 
-def _locale_available(name: str) -> bool:
-    """Whether the OS has `name` installed, without disturbing the current locale."""
-    original = locale.setlocale(locale.LC_ALL)
+def locale_available(name: str) -> bool:
+    current = locale.setlocale(locale.LC_ALL)
     try:
         locale.setlocale(locale.LC_ALL, name)
         return True
     except locale.Error:
         return False
     finally:
-        locale.setlocale(locale.LC_ALL, original)
+        locale.setlocale(locale.LC_ALL, current)
 
 
 class FolderStructureTestCase(TestCase):
@@ -36,8 +34,8 @@ class FolderStructureTestCase(TestCase):
         """Tests if the default directory structure is constructed correctly"""
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
 
-        files_to_create: List[Tuple[str, str, int]] = []
-        files_to_download: List[Tuple[str, str]] = []
+        files_to_create: list[tuple[str, str, int]] = []
+        files_to_download: list[tuple[str, str]] = []
 
         # Note - This test uses the same cassette as test_download_photos.py
         data_dir, result = run_icloudpd_test(
@@ -94,8 +92,8 @@ class FolderStructureTestCase(TestCase):
     def test_folder_structure_none(self) -> None:
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
 
-        files_to_create: List[Tuple[str, str, int]] = []
-        files_to_download: List[Tuple[str, str]] = []
+        files_to_create: list[tuple[str, str, int]] = []
+        files_to_download: list[tuple[str, str]] = []
 
         # Note - This test uses the same cassette as test_download_photos.py
         data_dir, result = run_icloudpd_test(
@@ -135,8 +133,9 @@ class FolderStructureTestCase(TestCase):
         self.assertEqual(os.path.join(data_dir, os.path.normpath("IMG_7404.MOV")), filenames[7])
 
     @pytest.mark.skipif(sys.platform == "win32", reason="local strings are not working on windows")
+    @pytest.mark.skipif(not locale_available("de_DE.UTF-8"), reason="de_DE.UTF-8 is not installed")
     def test_folder_structure_de_posix(self) -> None:
-        if not _locale_available("de_DE.UTF-8"):
+        if not locale_available("de_DE.UTF-8"):
             pytest.skip("de_DE.UTF-8 locale is not installed on this system")
 
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
@@ -197,8 +196,8 @@ class FolderStructureTestCase(TestCase):
     def test_folder_structure_bad_format(self) -> None:
         base_dir = os.path.join(self.fixtures_path, inspect.stack()[0][3])
 
-        files_to_create: List[Tuple[str, str, int]] = []
-        files_to_download: List[Tuple[str, str]] = []
+        files_to_create: list[tuple[str, str, int]] = []
+        files_to_download: list[tuple[str, str]] = []
 
         # Note - This test uses the same cassette as test_download_photos.py
         data_dir, result = run_icloudpd_test(

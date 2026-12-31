@@ -1,6 +1,6 @@
+from collections.abc import Sequence
 from enum import Enum
 from threading import Lock
-from typing import Sequence
 
 from icloudpd.config import GlobalConfig, UserConfig
 from icloudpd.progress import Progress
@@ -15,6 +15,8 @@ class Status(Enum):
     AWAITING_PASSWORD = "awaiting_password"
     SUBMITTED_PASSWORD = "submitted_password"
     VALIDATING_PASSWORD = "validating_password"
+    NEED_LOGIN_CONFIRMATION = "need_login_confirmation"
+    LOGIN_CONFIRMED = "login_confirmed"
 
     def __str__(self) -> str:
         return self.name
@@ -26,6 +28,7 @@ class StatusExchange:
         self._status = Status.IDLE
         self._payload: str | None = None
         self._error: str | None = None
+        self._attended = False
         self._global_config: GlobalConfig | None = None
         self._user_configs: Sequence[UserConfig] = []
         self._current_user: str | None = None
@@ -50,9 +53,31 @@ class StatusExchange:
             self._status = Status.AWAITING_MFA_CODE
             return True
 
-    def set_payload(self, payload: str) -> bool:
+    def confirm_login(self) -> bool:
+        return self.replace_status(Status.NEED_LOGIN_CONFIRMATION, Status.LOGIN_CONFIRMED)
+
+    def restart_sign_in(self, error: str | None = None, attended: bool = False) -> None:
+        """Forget what an earlier sign-in left behind: nobody is asked for anything yet. `error` is
+        shown with the next question; `attended` means that somebody is at the web UI already."""
         with self.lock:
-            if self._status != Status.AWAITING_MFA_CODE and self._status != Status.AWAITING_PASSWORD:
+            self._status = Status.IDLE
+            self._payload = None
+            self._error = error
+            self._attended = attended
+
+    def is_attended(self) -> bool:
+        """Whether what was just entered in the web UI failed, so that nobody has to be called"""
+        with self.lock:
+            return self._attended
+
+    def set_payload(self, payload: str) -> bool:
+        if not payload:
+            return False  # an empty form: keep waiting
+        with self.lock:
+            if (
+                self._status != Status.AWAITING_MFA_CODE
+                and self._status != Status.AWAITING_PASSWORD
+            ):
                 return False
 
             self._payload = payload
@@ -62,6 +87,7 @@ class StatusExchange:
                 else Status.SUBMITTED_PASSWORD
             )
             self._error = None
+            self._attended = False
             return True
 
     def get_payload(self) -> str | None:
@@ -78,10 +104,14 @@ class StatusExchange:
 
     def set_error(self, error: str) -> bool:
         with self.lock:
-            if self._status != Status.VALIDATING_MFA_CODE and self._status != Status.VALIDATING_PASSWORD:
+            if (
+                self._status != Status.VALIDATING_MFA_CODE
+                and self._status != Status.VALIDATING_PASSWORD
+            ):
                 return False
 
             self._error = error
+            self._attended = True
             self._status = (
                 Status.IDLE
                 if self._status == Status.VALIDATING_PASSWORD
@@ -105,6 +135,7 @@ class StatusExchange:
                 Status.IDLE,
                 Status.AWAITING_PASSWORD,
                 Status.AWAITING_MFA_TRIGGER,
+                Status.NEED_LOGIN_CONFIRMATION,
             ]:
                 return None
 

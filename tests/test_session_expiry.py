@@ -24,8 +24,8 @@ def _cookie(name: str, expires: float | None) -> SimpleNamespace:
 def test_earliest_relevant_expiry_ignores_kb_cookie() -> None:
     # X_APPLE_WEB_KB-* lifetime is unrelated to session validity (it can be minutes
     # after login); only X-APPLE-WEBAUTH-USER counts.
-    user = datetime.datetime(2024, 2, 11, tzinfo=datetime.timezone.utc).timestamp()
-    kb = datetime.datetime(2024, 1, 12, tzinfo=datetime.timezone.utc).timestamp()
+    user = datetime.datetime(2024, 2, 11, tzinfo=datetime.UTC).timestamp()
+    kb = datetime.datetime(2024, 1, 12, tzinfo=datetime.UTC).timestamp()
     cookies = [
         _cookie("X_APPLE_WEB_KB-ONHCNAXFAIPPFDMR5UZVNO6NIMY", kb),
         _cookie("X-APPLE-WEBAUTH-USER", user),
@@ -34,7 +34,7 @@ def test_earliest_relevant_expiry_ignores_kb_cookie() -> None:
 
     result = earliest_relevant_expiry(cookies)
 
-    assert result == datetime.datetime.fromtimestamp(user, tz=datetime.timezone.utc)
+    assert result == datetime.datetime.fromtimestamp(user, tz=datetime.UTC)
 
 
 def test_earliest_relevant_expiry_ignores_unrelated_cookies() -> None:
@@ -63,7 +63,7 @@ def test_load_last_warned_returns_none_when_file_missing(tmp_path: object) -> No
 
 def test_save_then_load_round_trips(tmp_path: object) -> None:
     path = os.path.join(str(tmp_path), "state.json")
-    when = datetime.datetime(2026, 7, 15, 9, 0, tzinfo=datetime.timezone.utc)
+    when = datetime.datetime(2026, 7, 15, 9, 0, tzinfo=datetime.UTC)
 
     _save_last_warned(setup_logger(), path, when)
 
@@ -83,9 +83,7 @@ def test_save_last_warned_preserves_other_event_types(tmp_path: object) -> None:
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"some_other_event": {"last_warned_utc": "2020-01-01T00:00:00+00:00"}}, f)
 
-    _save_last_warned(
-        setup_logger(), path, datetime.datetime(2026, 7, 15, tzinfo=datetime.timezone.utc)
-    )
+    _save_last_warned(setup_logger(), path, datetime.datetime(2026, 7, 15, tzinfo=datetime.UTC))
 
     with open(path, encoding="utf-8") as f:
         state = json.load(f)
@@ -211,14 +209,24 @@ def test_check_and_notify_respects_cadence(tmp_path: object) -> None:
         run_mock.return_value.returncode = 0
         run_mock.return_value.stderr = ""
         check_and_notify(
-            setup_logger(), icloud, "jdoe@gmail.com", str(tmp_path), "./notify.sh",
-            warning_days=7, notification_interval_hours=24,
+            setup_logger(),
+            icloud,
+            "jdoe@gmail.com",
+            str(tmp_path),
+            "./notify.sh",
+            warning_days=7,
+            notification_interval_hours=24,
         )
         # A second check an hour later, well inside the 24h cadence, must not re-fire.
         with freeze_time("2026-07-10T01:00:00+00:00"):
             check_and_notify(
-                setup_logger(), icloud, "jdoe@gmail.com", str(tmp_path), "./notify.sh",
-                warning_days=7, notification_interval_hours=24,
+                setup_logger(),
+                icloud,
+                "jdoe@gmail.com",
+                str(tmp_path),
+                "./notify.sh",
+                warning_days=7,
+                notification_interval_hours=24,
             )
 
     run_mock.assert_called_once()

@@ -1,6 +1,6 @@
 """Point-free string utility functions for functional composition"""
 
-from typing import Callable
+from collections.abc import Callable
 
 from foundation.core import compose
 

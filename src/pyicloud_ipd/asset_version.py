@@ -1,5 +1,5 @@
 import os
-from typing import Callable, Dict
+from collections.abc import Callable
 
 from pyicloud_ipd.item_type import AssetItemType
 from pyicloud_ipd.version_size import AssetVersionSize, VersionSize
@@ -10,6 +10,7 @@ ITEM_TYPE_EXTENSIONS = {
     "public.heif": "HEIF",
     "public.jpeg": "JPG",
     "public.png": "PNG",
+    "public.jpeg-xl": "JXL",
     "com.apple.quicktime-movie": "MOV",
     "com.adobe.raw-image": "DNG",
     "com.canon.cr2-raw-image": "CR2",
@@ -25,7 +26,7 @@ ITEM_TYPE_EXTENSIONS = {
     "com.olympus.or-raw-image": "ORF",
 }
 
-VERSION_FILENAME_SUFFIX_LOOKUP: Dict[VersionSize, str] = {
+VERSION_FILENAME_SUFFIX_LOOKUP: dict[VersionSize, str] = {
     AssetVersionSize.MEDIUM: "medium",
     AssetVersionSize.THUMB: "thumb",
 }
@@ -92,8 +93,8 @@ def calculate_asset_version_filename(
     asset_type: str,
     version_size: VersionSize,
     lp_filename_generator: Callable[[str], str],
-    item_type_extensions: Dict[str, str],
-    version_filename_suffix_lookup: Dict[VersionSize, str],
+    item_type_extensions: dict[str, str],
+    version_filename_suffix_lookup: dict[VersionSize, str],
     is_image_item_type: bool = True,
 ) -> str:
     """
