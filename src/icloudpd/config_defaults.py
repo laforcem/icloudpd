@@ -7,7 +7,7 @@ with these values applied as the final fallback in `map_to_config` /
 `map_to_global_config`.
 """
 
-from typing import Any, Dict
+from typing import Any
 
 # Path baked into the icloudpd image (see Dockerfile) for the generic
 # stdin-JSON-to-URL notification forwarder. `notification_forwarder: true`
@@ -15,7 +15,7 @@ from typing import Any, Dict
 # out (and kept in sync) in every deployment.
 BUILTIN_NOTIFICATION_FORWARDER_PATH = "/usr/local/bin/notification_script.py"
 
-GLOBAL_OPTION_DEFAULTS: Dict[str, Any] = {
+GLOBAL_OPTION_DEFAULTS: dict[str, Any] = {
     "use_os_locale": False,
     "only_print_filenames": False,
     "log_level": "debug",
@@ -28,9 +28,14 @@ GLOBAL_OPTION_DEFAULTS: Dict[str, Any] = {
     "webui_port": 2011,
     "control_token_file": None,
     "control_port": 2012,
+    "webui_api": False,
+    "mfa_auto_push": True,
+    "webui_host": "0.0.0.0",
+    "webui_url": None,
+    "login_confirmation": "none",
 }
 
-USER_OPTION_DEFAULTS: Dict[str, Any] = {
+USER_OPTION_DEFAULTS: dict[str, Any] = {
     "directory": None,
     "auth_only": False,
     "cookie_directory": "~/.pyicloud",
@@ -67,4 +72,18 @@ USER_OPTION_DEFAULTS: Dict[str, Any] = {
     "skip_created_before": None,
     "skip_created_after": None,
     "skip_photos": False,
+    "adp_web_access": False,
+    "prune_orphans": False,
+    "prune_orphans_adopt_existing": False,
+    "live_photo_directory": None,
+    "screenshot_directory": None,
+    "video_directory": None,
+    "delete_list": None,
+    "delete_list_max": 50,
+    "delete_list_allow_undated": False,
+    "skip_screenshots": False,
+    "exclude_filenames": [],
+    "temp_suffix": ".part",
+    "xmp_sidecar_only": False,
+    "ignore_indexing_state": False,
 }

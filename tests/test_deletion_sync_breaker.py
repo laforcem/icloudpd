@@ -7,25 +7,24 @@ import sqlite3
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
 from icloudpd import deletion_sync, manifest
 from icloudpd.autodelete import autodelete_photos
 from icloudpd.deletion_sync import Verdict
-from pyicloud_ipd.raw_policy import RawTreatmentPolicy
 from pyicloud_ipd.services.photos import PhotoAsset, PhotoLibrary
-from pyicloud_ipd.version_size import AssetVersionSize
 
 LOGGER = logging.getLogger("test_deletion_sync_breaker")
-T0 = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.timezone.utc)
+T0 = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.UTC)
 
 
 class FakeAsset:
     def __init__(self, record_name: str, tag: str = "tag1") -> None:
         self.id = record_name
         self.filename = f"{record_name}.JPG"
-        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc)
+        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC)
         self._asset_record = {"recordName": record_name, "recordChangeTag": tag}
 
 
@@ -712,7 +711,7 @@ class RecentlyDeletedMedia:
     def __init__(self, record_name: str) -> None:
         self.id = record_name
         self.filename = f"{record_name}.JPG"
-        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc)
+        self.created = datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC)
         self.item_type = None
 
     def versions_with_raw_policy(self, _policy: Any) -> dict[Any, Any]:
@@ -722,18 +721,18 @@ class RecentlyDeletedMedia:
 class RecentlyDeletedLibrary:
     def __init__(self, *names: str) -> None:
         self.recently_deleted = [RecentlyDeletedMedia(n) for n in names]
+        for media in self.recently_deleted:
+            media._asset_record = {"recordName": media.id}
 
 
 def _auto_delete(lib: Library, *names: str, dry_run: bool = False) -> None:
+    owned = MagicMock()
+    owned.paths_for_deleted.return_value = []
     autodelete_photos(
         LOGGER,
         dry_run,
         cast(PhotoLibrary, RecentlyDeletedLibrary(*names)),
-        "{:%Y}",
-        str(lib.dir),
-        [AssetVersionSize.ORIGINAL],
-        lambda name: name,
-        RawTreatmentPolicy.AS_IS,
+        owned,
         forget=None if dry_run else partial(deletion_sync.forget_asset, lib.handle.connection),
     )
 

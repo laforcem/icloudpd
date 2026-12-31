@@ -19,9 +19,10 @@ import os
 import sqlite3
 import stat
 import urllib.parse
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Literal, Sequence, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from icloudpd import manifest, mount_guard
 from pyicloud_ipd.asset_version import add_suffix_to_filename
@@ -385,7 +386,7 @@ _TERMINAL = (ItemStatus.DELETED, ItemStatus.SKIPPED_GONE, ItemStatus.SKIPPED_REA
 
 
 def _iso(moment: datetime.datetime) -> str:
-    return moment.astimezone(datetime.timezone.utc).isoformat()
+    return moment.astimezone(datetime.UTC).isoformat()
 
 
 def _item_entry(photo: PhotoAsset) -> dict[str, str]:
@@ -497,7 +498,7 @@ def finish_scan(
     """
     conn = scan.connection
     dry = scan.dry_run
-    moment = now if now is not None else datetime.datetime.now(datetime.timezone.utc)
+    moment = now if now is not None else datetime.datetime.now(datetime.UTC)
     stamp = _iso(moment)
 
     # 0. A scan that could not see the files proposes nothing.
@@ -721,7 +722,7 @@ def apply_resolution(
     both lists is rejected: keeping is the safe default in a deletion tool.
     """
     to_approve, to_reject = set(approve) - set(reject), set(reject)
-    now = _iso(datetime.datetime.now(datetime.timezone.utc))
+    now = _iso(datetime.datetime.now(datetime.UTC))
     held = list_items(connection, [ItemStatus.HELD])
     approved = [i for i in held if i.record_name in to_approve]
     rejected = [i for i in held if i.record_name in to_reject]

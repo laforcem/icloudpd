@@ -37,9 +37,7 @@ class ControlClient:
         )
         if response.status_code == 409:
             body = response.json()
-            raise StaleBatchError(
-                str(body.get("batch_token", "")), str(body.get("keep_token", ""))
-            )
+            raise StaleBatchError(str(body.get("batch_token", "")), str(body.get("keep_token", "")))
         if response.status_code == 503 and _reason(response) == "syncing":
             raise SyncingError()
         return response
@@ -80,9 +78,7 @@ class ControlClient:
         payload: dict[str, Any] = {"action": action, "batch_token": token}
         if keep_token is not None:
             payload["keep_token"] = keep_token
-        response = self._request(
-            "POST", f"/v1/entries/{quote(key, safe='')}/resolve", json=payload
-        )
+        response = self._request("POST", f"/v1/entries/{quote(key, safe='')}/resolve", json=payload)
         response.raise_for_status()
         return dict(response.json())
 

@@ -1,9 +1,10 @@
 import json
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from http.cookiejar import Cookie
 from http.cookies import SimpleCookie
 from operator import eq, not_
-from typing import Any, Callable, Iterable, Mapping, Tuple
+from typing import Any, cast
 
 from requests import PreparedRequest, Response
 
@@ -11,14 +12,14 @@ from foundation import flat_dict, non_empty_pairs
 from foundation.core import compose, fst, snd
 
 
-def cookie_to_pair(cookie: Cookie) -> Tuple[str, str | None]:
+def cookie_to_pair(cookie: Cookie) -> tuple[str, str | None]:
     return (
         cookie.name,
         cookie.value,
     )
 
 
-jar_to_pairs: Callable[[Iterable[Cookie]], Iterable[Tuple[str, str]]] = compose(
+jar_to_pairs: Callable[[Iterable[Cookie]], Iterable[tuple[str, str]]] = compose(
     non_empty_pairs, partial(map, cookie_to_pair)
 )
 
@@ -65,13 +66,13 @@ def response_to_har_entry(response: Response) -> Mapping[str, Any]:
     # cookies from request header
     is_request_cookie = partial(eq, "Cookie")
     is_not_request_cookie = compose(not_, partial(eq, "Cookie"))
-    cookie_headers: Callable[[Iterable[Tuple[str, str]]], Iterable[Tuple[str, str]]] = partial(
+    cookie_headers: Callable[[Iterable[tuple[str, str]]], Iterable[tuple[str, str]]] = partial(
         filter, compose(is_request_cookie, fst)
     )
-    not_request_cookie_headers: Callable[[Iterable[Tuple[str, str]]], Iterable[Tuple[str, str]]] = (
+    not_request_cookie_headers: Callable[[Iterable[tuple[str, str]]], Iterable[tuple[str, str]]] = (
         partial(filter, compose(is_not_request_cookie, fst))
     )
-    cookie_header_strings: Callable[[Iterable[Tuple[str, str]]], Iterable[str]] = compose(
+    cookie_header_strings: Callable[[Iterable[tuple[str, str]]], Iterable[str]] = compose(
         partial(map, snd), cookie_headers
     )
     cookie_maps = compose(partial(map, cookie_str_to_dict), cookie_header_strings)
@@ -79,7 +80,7 @@ def response_to_har_entry(response: Response) -> Mapping[str, Any]:
 
     is_not_response_cookie = compose(not_, partial(eq, "Set-Cookie"))
     not_response_cookie_headers: Callable[
-        [Iterable[Tuple[str, str]]], Iterable[Tuple[str, str]]
+        [Iterable[tuple[str, str]]], Iterable[tuple[str, str]]
     ] = partial(filter, compose(is_not_response_cookie, fst))
 
     return {
@@ -93,7 +94,8 @@ def response_to_har_entry(response: Response) -> Mapping[str, Any]:
         "response": {
             "status_code": response.status_code,
             "headers": dict(not_response_cookie_headers(response.headers.items())),
-            "cookies": dict(jar_to_pairs(response.cookies)),
+            # iterating a RequestsCookieJar yields Cookie objects (CookieJar.__iter__)
+            "cookies": dict(jar_to_pairs(cast(Iterable[Cookie], response.cookies))),
             "content": response_body(response),
         },
     }

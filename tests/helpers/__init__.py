@@ -6,27 +6,34 @@ import shutil
 import sys
 import time
 import traceback
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from functools import partial
-from typing import IO, Any, Callable, Iterator, List, Mapping, Protocol, Sequence, Tuple, TypeVar
+from typing import IO, Any, List, Protocol, Tuple, TypeVar
+from unittest import mock
 
 import tzlocal
 from vcr import VCR
 
 from foundation.core import compose, flip, partial_1_1, partial_2_1
+from icloudpd import download
 from icloudpd.cli import cli
 from icloudpd.status import Status, StatusExchange
 
 vcr = VCR(decode_compressed_response=True, record_mode="none")
 
 
-def wait_for_status(status_exchange: StatusExchange, expected: Status, timeout: float = 2.0) -> None:
+def wait_for_status(
+    status_exchange: StatusExchange, expected: Status, timeout: float = 2.0
+) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if status_exchange.get_status() == expected:
             return
         time.sleep(0.01)
-    raise AssertionError(f"Timed out waiting for status {expected}, got {status_exchange.get_status()}")
+    raise AssertionError(
+        f"Timed out waiting for status {expected}, got {status_exchange.get_status()}"
+    )
 
 
 @contextlib.contextmanager
@@ -102,7 +109,7 @@ def recreate_path(path_name: str) -> None:
     os.makedirs(path_name)
 
 
-def create_files(data_dir: str, files_to_create: Sequence[Tuple[str, str, int]]) -> None:
+def create_files(data_dir: str, files_to_create: Sequence[tuple[str, str, int]]) -> None:
     for dir_name, file_name, file_size in files_to_create:
         normalized_dir_name = os.path.normpath(dir_name)
         os.makedirs(os.path.join(data_dir, normalized_dir_name), exist_ok=True)
@@ -121,8 +128,8 @@ def create_files(data_dir: str, files_to_create: Sequence[Tuple[str, str, int]])
 
 
 def combine_file_lists(
-    files_to_create: Sequence[Tuple[str, str, int]], files_to_download: List[Tuple[str, str]]
-) -> Sequence[Tuple[str, str]]:
+    files_to_create: Sequence[tuple[str, str, int]], files_to_download: list[tuple[str, str]]
+) -> Sequence[tuple[str, str]]:
     return (
         [(dir_name, file_name) for (dir_name, file_name, _) in files_to_create]
     ) + files_to_download
@@ -138,7 +145,7 @@ class AssertEquality(Protocol):
 
 
 def assert_files(
-    assert_equal: AssertEquality, data_dir: str, files_to_assert: Sequence[Tuple[str, str]]
+    assert_equal: AssertEquality, data_dir: str, files_to_assert: Sequence[tuple[str, str]]
 ) -> None:
     files_in_result = glob.glob(os.path.join(data_dir, "**/*.*"), recursive=True)
 
@@ -168,14 +175,18 @@ def clean_boolean_args(params: Sequence[str]) -> list[str]:
     # Boolean flags that don't take values - handle "true"/"false" cleanup
     boolean_flags = {
         "--auth-only",
+        "--adp-web-access",
         "--list-albums",
         "-l",
         "--list-libraries",
         "--skip-videos",
         "--skip-live-photos",
         "--xmp-sidecar",
+        "--xmp-sidecar-only",
         "--force-size",
         "--auto-delete",
+        "--prune-orphans",
+        "--prune-orphans-adopt-existing",
         "--set-exif-datetime",
         "--delete-after-download",
         "--dry-run",
@@ -348,8 +359,21 @@ run_main: Callable[[Sequence[str]], TestResult] = compose(
 )
 
 
+@contextmanager
+def recorded_sizes_ignored() -> Iterator[None]:
+    """The cassettes keep the sizes iCloud reported, but their file bodies are short placeholders,
+    so the size check after a download (tested in test_partial_download) is left out here"""
+    save = download.download_response_to_path
+
+    def without_size(*args: Any, expected_size: int | None = None) -> bool:
+        return save(*args[:5])
+
+    with mock.patch.object(download, "download_response_to_path", without_size):
+        yield
+
+
 def run_with_cassette(cassette_path: str, f: Callable[[_T_contra], _T_co], inp: _T_contra) -> _T_co:
-    with vcr.use_cassette(cassette_path):
+    with vcr.use_cassette(cassette_path), recorded_sizes_ignored():
         return f(inp)
 
 
@@ -360,7 +384,7 @@ def run_cassette(
     additional_env: Mapping[str, str | None] = {},
 ) -> TestResult:
     combined_env: Mapping[str, str | None] = {**additional_env, **DEFAULT_ENV}
-    with vcr.use_cassette(cassette_path):
+    with vcr.use_cassette(cassette_path), recorded_sizes_ignored():
         return print_result_exception(run_main_env(combined_env, params, input))
 
 
@@ -376,12 +400,12 @@ def run_icloudpd_test(
     root_path: str,
     base_dir: str,
     cassette_filename: str,
-    files_to_create: Sequence[Tuple[str, str, int]],
-    files_to_download: List[Tuple[str, str]],
-    params: List[str],
+    files_to_create: Sequence[tuple[str, str, int]],
+    files_to_download: list[tuple[str, str]],
+    params: list[str],
     additional_env: Mapping[str, str | None] = {},
     input: str | bytes | IO[Any] | None = None,
-) -> Tuple[str, TestResult]:
+) -> tuple[str, TestResult]:
     cookie_dir = calc_cookie_dir(base_dir)
     data_dir = calc_data_dir(base_dir)
     vcr_path = calc_vcr_dir(root_path)

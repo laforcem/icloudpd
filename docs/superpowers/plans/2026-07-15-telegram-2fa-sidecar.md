@@ -174,7 +174,10 @@ class StatusExchange:
 
     def set_payload(self, payload: str) -> bool:
         with self.lock:
-            if self._status != Status.AWAITING_MFA_CODE and self._status != Status.AWAITING_PASSWORD:
+            if (
+                self._status != Status.AWAITING_MFA_CODE
+                and self._status != Status.AWAITING_PASSWORD
+            ):
                 return False
 
             self._payload = payload
@@ -200,7 +203,10 @@ class StatusExchange:
 
     def set_error(self, error: str) -> bool:
         with self.lock:
-            if self._status != Status.VALIDATING_MFA_CODE and self._status != Status.VALIDATING_PASSWORD:
+            if (
+                self._status != Status.VALIDATING_MFA_CODE
+                and self._status != Status.VALIDATING_PASSWORD
+            ):
                 return False
 
             self._error = error
@@ -305,9 +311,7 @@ def get_password_from_webui(
         password = status_exchange.get_payload()
         if not password:
             logger.error("Internal error: did not get password for SUBMITTED_PASSWORD status")
-            status_exchange.replace_status(
-                Status.VALIDATING_PASSWORD, Status.IDLE
-            )  # TODO Error
+            status_exchange.replace_status(Status.VALIDATING_PASSWORD, Status.IDLE)  # TODO Error
             return None
         return password
 
@@ -362,13 +366,17 @@ def make_icloud(validate_results: List[bool]) -> mock.Mock:
     return icloud
 
 
-def wait_for_status(status_exchange: StatusExchange, expected: Status, timeout: float = 2.0) -> None:
+def wait_for_status(
+    status_exchange: StatusExchange, expected: Status, timeout: float = 2.0
+) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if status_exchange.get_status() == expected:
             return
         time.sleep(0.01)
-    raise AssertionError(f"Timed out waiting for status {expected}, got {status_exchange.get_status()}")
+    raise AssertionError(
+        f"Timed out waiting for status {expected}, got {status_exchange.get_status()}"
+    )
 
 
 def test_does_not_trigger_push_until_asked() -> None:
@@ -459,9 +467,7 @@ def request_2fa_web(
 ) -> None:
     """Request two-factor authentication through Webui."""
     if not status_exchange.replace_status(Status.IDLE, Status.AWAITING_MFA_TRIGGER):
-        raise PyiCloudFailedMFAException(
-            f"Expected IDLE, but got {status_exchange.get_status()}"
-        )
+        raise PyiCloudFailedMFAException(f"Expected IDLE, but got {status_exchange.get_status()}")
 
     while True:
         # wait for something (the WebUI, a bot, etc.) to ask for the push
@@ -486,7 +492,9 @@ def request_2fa_web(
         while status_exchange.get_status() == Status.AWAITING_MFA_CODE:
             time.sleep(1)
 
-        if not status_exchange.replace_status(Status.SUBMITTED_MFA_CODE, Status.VALIDATING_MFA_CODE):
+        if not status_exchange.replace_status(
+            Status.SUBMITTED_MFA_CODE, Status.VALIDATING_MFA_CODE
+        ):
             raise PyiCloudFailedMFAException("Failed to change status")
 
         code = status_exchange.get_payload()
@@ -1386,7 +1394,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 def session_expired_text(username: str, message: str) -> str:
-    return f"\U0001F510 {username}: {message}"
+    return f"\U0001f510 {username}: {message}"
 
 
 def start_2fa_keyboard() -> InlineKeyboardMarkup:
@@ -1919,9 +1927,7 @@ async def run() -> None:
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", config.notify_listener_port)
     await site.start()
-    logger.info(
-        "Notify listener on :%d, starting Telegram polling", config.notify_listener_port
-    )
+    logger.info("Notify listener on :%d, starting Telegram polling", config.notify_listener_port)
 
     try:
         await dispatcher.start_polling(bot)

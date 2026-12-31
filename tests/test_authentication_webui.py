@@ -1,6 +1,5 @@
 import threading
 import time
-from typing import List
 from unittest import mock
 
 from icloudpd.authentication import request_2fa_web
@@ -9,7 +8,7 @@ from icloudpd.status import Status, StatusExchange
 from tests.helpers import wait_for_status
 
 
-def make_icloud(validate_results: List[bool]) -> mock.Mock:
+def make_icloud(validate_results: list[bool]) -> mock.Mock:
     icloud = mock.Mock()
     icloud.trigger_push_notification.return_value = True
     icloud.validate_2fa_code.side_effect = validate_results
@@ -99,8 +98,8 @@ def test_successful_code_notifies_mfa_accepted() -> None:
     status_exchange = StatusExchange()
     icloud = make_icloud([True])
     logger = setup_logger()
-    accepted: List[None] = []
-    rejected: List[str] = []
+    accepted: list[None] = []
+    rejected: list[str] = []
 
     def notify_mfa_accepted() -> None:
         accepted.append(None)
@@ -130,8 +129,8 @@ def test_failed_code_notifies_mfa_rejected() -> None:
     status_exchange = StatusExchange()
     icloud = make_icloud([False, True])
     logger = setup_logger()
-    accepted: List[None] = []
-    rejected: List[str] = []
+    accepted: list[None] = []
+    rejected: list[str] = []
 
     def notify_mfa_accepted() -> None:
         accepted.append(None)
@@ -174,7 +173,7 @@ def test_failed_code_notifies_before_flipping_status_back() -> None:
     status_exchange = StatusExchange()
     icloud = make_icloud([False, True])
     logger = setup_logger()
-    status_at_notify_time: List[Status] = []
+    status_at_notify_time: list[Status] = []
 
     def notify_mfa_accepted() -> None:
         pass
@@ -203,8 +202,10 @@ def test_failed_code_notifies_before_flipping_status_back() -> None:
     thread.join(timeout=2.0)
 
 
-def _run_thread(icloud: mock.Mock, status_exchange: StatusExchange, **kwargs: object) -> threading.Thread:
-    errors: List[str] = []
+def _run_thread(
+    icloud: mock.Mock, status_exchange: StatusExchange, **kwargs: object
+) -> threading.Thread:
+    errors: list[str] = []
 
     def target() -> None:
         try:

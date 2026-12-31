@@ -2,8 +2,9 @@ import inspect
 import json
 import logging
 import typing
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
-from typing import Any, Callable, Dict, Mapping, NoReturn, Sequence
+from typing import Any, NoReturn
 
 from requests import Response, Session
 from typing_extensions import override
@@ -73,7 +74,7 @@ class PyiCloudSession(Session):
         # requests.Session helper such as get/post)
         callee = inspect.stack()[3]
         module = inspect.getmodule(callee[0])
-        request_logger = logging.getLogger(module.__name__).getChild("http")  # type: ignore[union-attr]
+        request_logger = logging.getLogger("pyicloud_ipd.http").getChild(module.__name__)  # type: ignore[union-attr]
         if (
             self.service.password_filter
             and self.service.password_filter not in request_logger.filters
@@ -130,8 +131,8 @@ class PyiCloudSession(Session):
 
         if isinstance(data, dict):
             if data.get("hasError"):
-                errors: Sequence[Dict[str, Any]] | None = typing.cast(
-                    Sequence[Dict[str, Any]] | None, data.get("service_errors")
+                errors: Sequence[dict[str, Any]] | None = typing.cast(
+                    Sequence[dict[str, Any]] | None, data.get("service_errors")
                 )
                 # service_errors returns a list of dict
                 #    dict includes the keys: code, title, message, supressDismissal

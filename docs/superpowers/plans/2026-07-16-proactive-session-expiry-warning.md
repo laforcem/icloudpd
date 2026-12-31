@@ -56,7 +56,9 @@ def test_sanitize_apple_id_strips_non_word_characters() -> None:
 
 
 def test_session_file_path_matches_naming_scheme() -> None:
-    assert session_file_path("/tmp/cookies", "jdoe@gmail.com") == "/tmp/cookies/jdoegmailcom.session"
+    assert (
+        session_file_path("/tmp/cookies", "jdoe@gmail.com") == "/tmp/cookies/jdoegmailcom.session"
+    )
 
 
 def test_session_file_path_expands_user_and_normalizes() -> None:
@@ -95,35 +97,37 @@ def session_file_path(cookie_directory: str, apple_id: str) -> str:
 In `src/pyicloud_ipd/base.py`, replace:
 
 ```python
-    @property
-    def cookiejar_path(self) -> str:
-        """Get path for cookiejar file."""
-        return path.join(
-            self._cookie_directory,
-            "".join([c for c in self.apple_id if match(r"\w", c)]),
-        )
+@property
+def cookiejar_path(self) -> str:
+    """Get path for cookiejar file."""
+    return path.join(
+        self._cookie_directory,
+        "".join([c for c in self.apple_id if match(r"\w", c)]),
+    )
 
-    @property
-    def session_path(self) -> str:
-        """Get path for session data file."""
-        return path.join(
-            self._cookie_directory,
-            "".join([c for c in self.apple_id if match(r"\w", c)]) + ".session",
-        )
+
+@property
+def session_path(self) -> str:
+    """Get path for session data file."""
+    return path.join(
+        self._cookie_directory,
+        "".join([c for c in self.apple_id if match(r"\w", c)]) + ".session",
+    )
 ```
 
 with:
 
 ```python
-    @property
-    def cookiejar_path(self) -> str:
-        """Get path for cookiejar file."""
-        return path.join(self._cookie_directory, sanitize_apple_id(self.apple_id))
+@property
+def cookiejar_path(self) -> str:
+    """Get path for cookiejar file."""
+    return path.join(self._cookie_directory, sanitize_apple_id(self.apple_id))
 
-    @property
-    def session_path(self) -> str:
-        """Get path for session data file."""
-        return path.join(self._cookie_directory, sanitize_apple_id(self.apple_id) + ".session")
+
+@property
+def session_path(self) -> str:
+    """Get path for session data file."""
+    return path.join(self._cookie_directory, sanitize_apple_id(self.apple_id) + ".session")
 ```
 
 - [ ] **Step 5: Run test to verify it passes**
@@ -224,9 +228,9 @@ In `src/icloudpd/cli.py`, add after the `--notification-script` block (currently
 In `src/icloudpd/cli.py`, in `map_to_config` (currently line 393-430), add after `notification_script=user_ns.notification_script,` (line 417):
 
 ```python
-        notification_script=user_ns.notification_script,
-        session_expiry_warning_days=user_ns.session_expiry_warning_days,
-        session_expiry_notification_interval_hours=user_ns.session_expiry_notification_interval_hours,
+notification_script = (user_ns.notification_script,)
+session_expiry_warning_days = (user_ns.session_expiry_warning_days,)
+session_expiry_notification_interval_hours = (user_ns.session_expiry_notification_interval_hours,)
 ```
 
 - [ ] **Step 6: Run test to verify it passes**
@@ -640,14 +644,24 @@ def test_check_and_notify_respects_cadence(tmp_path: object) -> None:
         run_mock.return_value.returncode = 0
         run_mock.return_value.stderr = ""
         check_and_notify(
-            setup_logger(), icloud, "jdoe@gmail.com", str(tmp_path), "./notify.sh",
-            warning_days=7, notification_interval_hours=24,
+            setup_logger(),
+            icloud,
+            "jdoe@gmail.com",
+            str(tmp_path),
+            "./notify.sh",
+            warning_days=7,
+            notification_interval_hours=24,
         )
         # A second check an hour later, well inside the 24h cadence, must not re-fire.
         with freeze_time("2026-07-10T01:00:00+00:00"):
             check_and_notify(
-                setup_logger(), icloud, "jdoe@gmail.com", str(tmp_path), "./notify.sh",
-                warning_days=7, notification_interval_hours=24,
+                setup_logger(),
+                icloud,
+                "jdoe@gmail.com",
+                str(tmp_path),
+                "./notify.sh",
+                warning_days=7,
+                notification_interval_hours=24,
             )
 
     run_mock.assert_called_once()
@@ -1532,9 +1546,7 @@ async def run() -> None:
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", config.notify_listener_port)
     await site.start()
-    logger.info(
-        "Notify listener on :%d, starting Telegram polling", config.notify_listener_port
-    )
+    logger.info("Notify listener on :%d, starting Telegram polling", config.notify_listener_port)
 
     try:
         await dispatcher.start_polling(bot)

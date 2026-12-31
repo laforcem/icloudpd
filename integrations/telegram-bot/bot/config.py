@@ -65,9 +65,7 @@ def _read_optional_secret_file(file_env_var: str, raw_env_var: str) -> str | Non
 
 def load_config() -> BotConfig:
     bot_token = _read_secret_file("TELEGRAM_BOT_TOKEN_FILE", "TELEGRAM_BOT_TOKEN")
-    raw_chat_ids = _read_secret_file(
-        "TELEGRAM_ALLOWED_CHAT_IDS_FILE", "TELEGRAM_ALLOWED_CHAT_IDS"
-    )
+    raw_chat_ids = _read_secret_file("TELEGRAM_ALLOWED_CHAT_IDS_FILE", "TELEGRAM_ALLOWED_CHAT_IDS")
     allowed_chat_ids = frozenset(
         int(chat_id.strip()) for chat_id in raw_chat_ids.split(",") if chat_id.strip()
     )

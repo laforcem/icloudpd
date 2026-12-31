@@ -1,7 +1,6 @@
 import inspect
 import os
 import threading
-from typing import List
 from unittest import TestCase
 
 import pytest
@@ -52,9 +51,9 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
         status_exchange = StatusExchange()
         status_exchange.set_current_user(USERNAME)
         logger = setup_logger()
-        accepted: List[None] = []
-        rejected: List[str] = []
-        errors: List[BaseException] = []
+        accepted: list[None] = []
+        rejected: list[str] = []
+        errors: list[BaseException] = []
 
         def run_authenticator() -> None:
             try:
@@ -67,11 +66,11 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
                         status_exchange,
                         USERNAME,
                         lambda: None,
-                        lambda: accepted.append(None),
-                        lambda error: rejected.append(error),
                         None,
                         cookie_dir,
                         CLIENT_ID,
+                        notify_mfa_accepted=lambda: accepted.append(None),
+                        notify_mfa_rejected=lambda error: rejected.append(error),
                     )
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
@@ -109,9 +108,9 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
         status_exchange = StatusExchange()
         status_exchange.set_current_user(USERNAME)
         logger = setup_logger()
-        accepted: List[None] = []
-        rejected: List[str] = []
-        errors: List[BaseException] = []
+        accepted: list[None] = []
+        rejected: list[str] = []
+        errors: list[BaseException] = []
 
         def run_authenticator() -> None:
             try:
@@ -124,11 +123,11 @@ class WebuiAuthFlowIntegrationTestCase(TestCase):
                         status_exchange,
                         USERNAME,
                         lambda: None,
-                        lambda: accepted.append(None),
-                        lambda error: rejected.append(error),
                         None,
                         cookie_dir,
                         CLIENT_ID,
+                        notify_mfa_accepted=lambda: accepted.append(None),
+                        notify_mfa_rejected=lambda error: rejected.append(error),
                     )
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)

@@ -8,7 +8,9 @@ def test_sanitize_apple_id_strips_non_word_characters() -> None:
 
 
 def test_session_file_path_matches_naming_scheme() -> None:
-    assert session_file_path("/tmp/cookies", "jdoe@gmail.com") == "/tmp/cookies/jdoegmailcom.session"
+    assert (
+        session_file_path("/tmp/cookies", "jdoe@gmail.com") == "/tmp/cookies/jdoegmailcom.session"
+    )
 
 
 def test_session_file_path_expands_user_and_normalizes() -> None:

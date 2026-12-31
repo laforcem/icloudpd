@@ -3,9 +3,12 @@ import copy
 import json
 import logging
 import re
+import time
 import typing
-from datetime import datetime
-from typing import Any, Callable, Dict, Generator, Sequence, Tuple, cast
+from collections import Counter
+from collections.abc import Callable, Generator, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import urlencode
 
 import pytz
@@ -20,9 +23,9 @@ from pyicloud_ipd.asset_version import (
     ITEM_TYPE_EXTENSIONS,
     AssetVersion,
     add_suffix_to_filename,
-    calculate_version_filename,
 )
 from pyicloud_ipd.exceptions import (
+    PyiCloudAPIResponseException,
     PyiCloudServiceNotActivatedException,
 )
 from pyicloud_ipd.file_match import FileMatchPolicy
@@ -112,6 +115,55 @@ def filename_with_fallback(asset_id: str, item_type_extension: str) -> Callable[
 logger = logging.getLogger(__name__)
 
 
+def _record_kinds(records: Sequence[Mapping[str, Any]]) -> str:
+    """Count records by type"""
+    kinds = Counter(str(record.get("recordType")) for record in records)
+    return ", ".join(f"{kind}: {count}" for kind, count in sorted(kinds.items())) or "none"
+
+
+INDEXING_STATE_ATTEMPTS = 15
+INDEXING_STATE_RETRY_DELAY_SECONDS = 4
+# iCloud sometimes answers a single indexing check with this error instead of a state (#1387)
+ATOMIC_ERROR = "ATOMIC_ERROR"
+
+# iCloud can answer FAILED with errors like "CKCloudDBException:No index with requested name:
+# CPLContainerRelationNotHiddenOrDeletedByAddedDate" (several joined with ", ") when its indexing
+# job asks for a CPLContainerRelation* index the library doesn't have. The asset listing uses
+# other indexes (CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted and its count), so the
+# library still lists completely (#1361). Every part of the error must be exactly this
+MISSING_CONTAINER_RELATION_INDEX = re.compile(
+    r"CKCloudDBException:No index with requested name: CPLContainerRelation\w+"
+)
+
+
+def indexing_state_error(record: dict[str, Any]) -> Any:
+    """The raw error value of a CheckIndexingState record, or None"""
+    fields = record.get("fields")
+    error = fields.get("error") if isinstance(fields, dict) else None
+    return error.get("value") if isinstance(error, dict) else None
+
+
+def is_running_indexing_state(record: dict[str, Any]) -> bool:
+    return (
+        record.get("recordType") == "CheckIndexingState"
+        and record["fields"]["state"]["value"] == "RUNNING"
+    )
+
+
+def is_failed_on_missing_index(record: dict[str, Any]) -> bool:
+    error = indexing_state_error(record)
+    return (
+        record.get("recordType") == "CheckIndexingState"
+        and record["fields"]["state"]["value"] == "FAILED"
+        and isinstance(error, str)
+        and all(MISSING_CONTAINER_RELATION_INDEX.fullmatch(part) for part in error.split(", "))
+    )
+
+
+# albumType of a folder in the album list; albums are 0
+FOLDER_ALBUM_TYPE = 3
+
+
 def download_asset(session: Session, url: str, start: int = 0) -> Response:
     """
     Download an asset from the given URL using the provided session.
@@ -129,8 +181,8 @@ def download_asset(session: Session, url: str, start: int = 0) -> Response:
 
 
 def apply_raw_policy(
-    versions: Dict[VersionSize, AssetVersion], raw_policy: RawTreatmentPolicy
-) -> Dict[VersionSize, AssetVersion]:
+    versions: dict[VersionSize, AssetVersion], raw_policy: RawTreatmentPolicy
+) -> dict[VersionSize, AssetVersion]:
     """
     Apply raw treatment policy to asset versions, swapping original and alternative if needed.
 
@@ -145,14 +197,20 @@ def apply_raw_policy(
     result_versions = dict(versions)
 
     # swap original & alternative according to raw_policy
-    if AssetVersionSize.ALTERNATIVE in result_versions and (
-        (
-            "raw" in result_versions[AssetVersionSize.ALTERNATIVE].type
-            and raw_policy == RawTreatmentPolicy.AS_ORIGINAL
-        )
-        or (
-            "raw" in result_versions[AssetVersionSize.ORIGINAL].type
-            and raw_policy == RawTreatmentPolicy.AS_ALTERNATIVE
+    # an asset without an original has nothing to swap with; keep the
+    # alternative as it is instead of raising KeyError
+    if (
+        AssetVersionSize.ALTERNATIVE in result_versions
+        and AssetVersionSize.ORIGINAL in result_versions
+        and (
+            (
+                "raw" in result_versions[AssetVersionSize.ALTERNATIVE].type
+                and raw_policy == RawTreatmentPolicy.AS_ORIGINAL
+            )
+            or (
+                "raw" in result_versions[AssetVersionSize.ORIGINAL].type
+                and raw_policy == RawTreatmentPolicy.AS_ALTERNATIVE
+            )
         )
     ):
         _a = copy.copy(result_versions[AssetVersionSize.ALTERNATIVE])
@@ -169,12 +227,12 @@ class PhotoLibrary:
     This provides access to all the albums as well as the photos.
     """
 
-    WHOLE_COLLECTION: Dict[str, Any] = {
+    WHOLE_COLLECTION: dict[str, Any] = {
         "obj_type": "CPLAssetByAssetDateWithoutHiddenOrDeleted",
         "list_type": "CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted",
         "query_filter": None,
     }
-    RECENTLY_DELETED: Dict[str, Any] = {
+    RECENTLY_DELETED: dict[str, Any] = {
         "obj_type": "CPLAssetDeletedByExpungedDate",
         "list_type": "CPLAssetAndMasterDeletedByExpungedDate",
         "query_filter": None,
@@ -273,16 +331,40 @@ class PhotoLibrary:
     def __init__(
         self,
         service_endpoint: str,
-        params: Dict[str, Any],
+        params: dict[str, Any],
         session: Session,
-        zone_id: Dict[str, Any],
+        zone_id: dict[str, Any],
         library_type: str,
+        ignore_indexing_state: bool = False,
+        endpoint_type: str | None = None,
+        check_indexing_state: bool = True,
     ):
         self.service_endpoint = service_endpoint
         self.params = params
         self.session = session
         self.zone_id = zone_id
+        # library_type is the effective type used by --prune-orphans; endpoint_type is the
+        # endpoint that served the zone. An owner's own shared library is served by the
+        # private endpoint, so the two can differ.
         self.library_type = library_type
+        self.endpoint_type = endpoint_type if endpoint_type is not None else library_type
+        self.ignore_indexing_state = ignore_indexing_state
+        # set when the run continued past a RUNNING state because of the option, so the
+        # end of the run can say that the listing may be incomplete
+        self.indexing_state_ignored = False
+        # set when the option let the run continue past FAILED answers about a missing
+        # CPLContainerRelation* index (#1361); the end of the run then says that the check keeps
+        # failing and the option is needed on every run, rather than "may be incomplete"
+        self.indexing_check_failed_on_missing_index = False
+        self._indexing_checked = False
+
+        if check_indexing_state:
+            self.ensure_indexing_checked()
+
+    def ensure_indexing_checked(self) -> None:
+        """Verify CheckIndexingState for this library once, raising if still indexing."""
+        if self._indexing_checked:
+            return
 
         url = f"{self.service_endpoint}/records/query?{urlencode(self.params)}"
         json_data = json.dumps(
@@ -292,15 +374,95 @@ class PhotoLibrary:
             }
         )
 
-        request = self.session.post(url, data=json_data, headers={"Content-type": "text/plain"})
-        response = request.json()
-        indexing_state = response["records"][0]["fields"]["state"]["value"]
-        if indexing_state != "FINISHED":
-            raise PyiCloudServiceNotActivatedException(
-                ("Apple iCloud Photo Library has not finished indexing yet"), None
+        # Apple may report RUNNING for a library that is ready, flipping to
+        # FINISHED only on some calls, so re-check before giving up (#1387)
+        all_running = True
+        all_ignorable = True
+        answers = 0
+        for attempt in range(1, INDEXING_STATE_ATTEMPTS + 1):
+            last = attempt == INDEXING_STATE_ATTEMPTS
+            try:
+                request = self.session.post(
+                    url, data=json_data, headers={"Content-type": "text/plain"}
+                )
+            except PyiCloudAPIResponseException as api_error:
+                # says nothing about the library, so it only uses up the attempt; any other
+                # error, and no state on any attempt, still ends the run
+                if api_error.code != ATOMIC_ERROR or (last and answers == 0):
+                    raise
+                logger.warning(
+                    "Library indexing check failed with %s (attempt %d/%d)%s",
+                    api_error,
+                    attempt,
+                    INDEXING_STATE_ATTEMPTS,
+                    "" if last else f", retrying in {INDEXING_STATE_RETRY_DELAY_SECONDS}s",
+                )
+                if not last:
+                    time.sleep(INDEXING_STATE_RETRY_DELAY_SECONDS)
+                continue
+            answers += 1
+            response = request.json()
+            record = response["records"][0]
+            indexing_state = record["fields"]["state"]["value"]
+            if indexing_state == "FINISHED":
+                self._indexing_checked = True
+                break
+            running = is_running_indexing_state(record)
+            if not running:
+                all_running = False
+            if not (running or is_failed_on_missing_index(record)):
+                all_ignorable = False
+            error = indexing_state_error(record)
+            logger.debug(
+                "Library indexing state is %s%s (attempt %d/%d)%s",
+                indexing_state,
+                f" ({error})" if error not in (None, "") else "",
+                attempt,
+                INDEXING_STATE_ATTEMPTS,
+                "" if last else f", retrying in {INDEXING_STATE_RETRY_DELAY_SECONDS}s",
             )
+            if not last:
+                time.sleep(INDEXING_STATE_RETRY_DELAY_SECONDS)
+        else:
+            # iCloud may keep answering RUNNING for a library that lists normally (#1387), or
+            # FAILED because its indexing job asks for a CPLContainerRelation* index the library
+            # doesn't have (#1361); continue only on request, and only when every answer was
+            # one of those records
+            checks = (
+                f"all {INDEXING_STATE_ATTEMPTS} checks"
+                if answers == INDEXING_STATE_ATTEMPTS
+                else f"every check that returned a state, {answers} of {INDEXING_STATE_ATTEMPTS}"
+            )
+            if self.ignore_indexing_state and all_ignorable:
+                if all_running:
+                    logger.warning(
+                        "Library %s is still reported as indexing (RUNNING on %s), "
+                        "continuing because of --ignore-indexing-state; "
+                        "the listing may be incomplete",
+                        self.zone_id.get("zoneName"),
+                        checks,
+                    )
+                else:
+                    logger.warning(
+                        "Library %s: iCloud's indexing check keeps failing on a missing "
+                        "CPLContainerRelation index, which the listing doesn't use (FAILED or "
+                        "RUNNING on %s); continuing because of --ignore-indexing-state",
+                        self.zone_id.get("zoneName"),
+                        checks,
+                    )
+                    self.indexing_check_failed_on_missing_index = True
+                self.indexing_state_ignored = True
+                self._indexing_checked = True
+            else:
+                zone_name = self.zone_id.get("zoneName")
+                message = (
+                    f"Apple iCloud Photo Library ({zone_name}) has not finished indexing yet"
+                    if zone_name
+                    else "Apple iCloud Photo Library has not finished indexing yet"
+                )
+                raise PyiCloudServiceNotActivatedException(message, None)
 
-    def lookup_masters(self, record_names: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    def lookup_masters(self, record_names: Sequence[str]) -> dict[str, dict[str, Any]]:
         """Fetch master records by recordName in one request; missing/errored ones are skipped."""
         url = f"{self.service_endpoint}/records/lookup?{urlencode(self.params)}"
         body = json.dumps(
@@ -313,7 +475,7 @@ class PhotoLibrary:
         }
 
     @property
-    def albums(self) -> Dict[str, "PhotoAlbum"]:
+    def albums(self) -> dict[str, "PhotoAlbum"]:
         albums = {
             name: PhotoAlbum(
                 self.params,
@@ -326,23 +488,14 @@ class PhotoLibrary:
             for (name, props) in self.SMART_FOLDERS.items()
         }
 
-        for folder in self._fetch_folders():
-            # FIXME: Handle subfolders
-            if folder["recordName"] in ("----Root-Folder----", "----Project-Root-Folder----") or (
-                folder["fields"].get("isDeleted") and folder["fields"]["isDeleted"]["value"]
-            ):
-                continue
-
-            folder_id = folder["recordName"]
-            folder_obj_type = f"CPLContainerRelationNotDeletedByAssetDate:{folder_id}"
-            folder_name = base64.b64decode(folder["fields"]["albumNameEnc"]["value"]).decode(
-                "utf-8"
-            )
+        for album_path, record in self._fetch_folders():
+            album_id = record["recordName"]
+            album_obj_type = f"CPLContainerRelationNotDeletedByAssetDate:{album_id}"
             query_filter = [
                 {
                     "fieldName": "parentId",
                     "comparator": "EQUALS",
-                    "fieldValue": {"type": "STRING", "value": folder_id},
+                    "fieldValue": {"type": "STRING", "value": album_id},
                 }
             ]
 
@@ -350,31 +503,82 @@ class PhotoLibrary:
                 self.params,
                 self.session,
                 self.service_endpoint,
-                folder_name,
+                album_path,
                 "CPLContainerRelationLiveByAssetDate",
-                folder_obj_type,
+                album_obj_type,
                 query_filter,
                 zone_id=self.zone_id,
             )
-            albums[folder_name] = album
+            albums[album_path] = album
 
         return albums
 
-    def _fetch_folders(self) -> Sequence[Dict[str, Any]]:
-        if self.library_type == "shared":
-            return []
+    def _query_folders(self, parent_id: str | None) -> list[dict[str, Any]]:
+        """Album and folder records directly in the folder parent_id, or at the top level"""
         url = f"{self.service_endpoint}/records/query?{urlencode(self.params)}"
-        json_data = json.dumps(
-            {
-                "query": {"recordType": "CPLAlbumByPositionLive"},
-                "zoneID": self.zone_id,
-            }
-        )
+        query: dict[str, Any] = {
+            "query": {"recordType": "CPLAlbumByPositionLive"},
+            "zoneID": self.zone_id,
+        }
+        if parent_id is not None:
+            query["query"]["filterBy"] = [
+                {
+                    "fieldName": "parentId",
+                    "comparator": "EQUALS",
+                    "fieldValue": {"type": "STRING", "value": parent_id},
+                }
+            ]
+        records: list[dict[str, Any]] = []
+        markers: set[str] = set()
+        while True:
+            request = self.session.post(
+                url, data=json.dumps(query), headers={"Content-type": "text/plain"}
+            )
+            response = request.json()
+            records.extend(response["records"])
+            # iCloud returns the albums in pages; continuationMarker asks for the next one.
+            # A marker seen before would only repeat the same page, so stop there.
+            marker = response.get("continuationMarker")
+            if not marker or marker in markers:
+                break
+            markers.add(marker)
+            query["continuationMarker"] = marker
 
-        request = self.session.post(url, data=json_data, headers={"Content-type": "text/plain"})
-        response = request.json()
+        return records
 
-        return typing.cast(Sequence[Dict[str, Any]], response["records"])
+    def _fetch_folders(self) -> Sequence[tuple[str, dict[str, Any]]]:
+        """Album records with their path, including albums in folders (#482, #1071).
+
+        The album list only holds the top level. The content of a folder (albumType 3)
+        comes from the same query filtered on the folder's id, so folders are walked one
+        level at a time. An album in a folder gets the path "Folder/Subfolder/Album";
+        folders themselves hold no photos and are not returned."""
+        # Libraries you were invited to (served by the shared endpoint) expose no albums
+        # through this query. An owner's own shared library is served by the private
+        # endpoint, so it still lists albums.
+        if self.endpoint_type == "shared":
+            return []
+        albums: list[tuple[str, dict[str, Any]]] = []
+        visited: set[str] = set()
+        pending: list[tuple[str | None, str]] = [(None, "")]
+        while pending:
+            parent_id, prefix = pending.pop(0)
+            for record in self._query_folders(parent_id):
+                record_id = record["recordName"]
+                fields = record["fields"]
+                if record_id in ("----Root-Folder----", "----Project-Root-Folder----") or (
+                    fields.get("isDeleted") and fields["isDeleted"]["value"]
+                ):
+                    continue
+                name = base64.b64decode(fields["albumNameEnc"]["value"]).decode("utf-8")
+                if fields.get("albumType", {}).get("value") == FOLDER_ALBUM_TYPE:
+                    # a folder listed twice would otherwise be walked forever
+                    if record_id not in visited:
+                        visited.add(record_id)
+                        pending.append((record_id, f"{prefix}{name}/"))
+                else:
+                    albums.append((f"{prefix}{name}", record))
+        return albums
 
     @property
     def all(self) -> "PhotoAlbum":
@@ -386,6 +590,18 @@ class PhotoLibrary:
             self.WHOLE_COLLECTION["list_type"],
             self.WHOLE_COLLECTION["obj_type"],
             query_filter=self.WHOLE_COLLECTION["query_filter"],
+            zone_id=self.zone_id,
+        )
+
+    @property
+    def hidden(self) -> "PhotoAlbum":
+        return PhotoAlbum(
+            self.params,
+            self.session,
+            self.service_endpoint,
+            "Hidden",
+            "CPLAssetAndMasterHiddenByAssetDate",
+            "CPLAssetHiddenByAssetDate",
             zone_id=self.zone_id,
         )
 
@@ -409,20 +625,72 @@ class PhotosService(PhotoLibrary):
     This also acts as a way to access the user's primary library.
     """
 
-    def __init__(self, service_root: str, session: PyiCloudSession, params: Dict[str, Any]):
+    def __init__(
+        self,
+        service_root: str,
+        session: PyiCloudSession,
+        params: dict[str, Any],
+        ignore_indexing_state: bool = False,
+        check_indexing_state: bool = True,
+    ):
         self.session = session
         self.params = dict(params)
         self._service_root = service_root
 
-        self._private_libraries: Dict[str, PhotoLibrary] | None = None
-        self._shared_libraries: Dict[str, PhotoLibrary] | None = None
+        self._private_libraries: dict[str, PhotoLibrary] | None = None
+        self._shared_libraries: dict[str, PhotoLibrary] | None = None
+        self._eager_indexing = check_indexing_state
+        self._primary_ready = False
 
         self.params.update({"remapEnums": True, "getCurrentSyncToken": True})
 
         # Initialize as primary library
         service_endpoint = self.get_service_endpoint("private")
-        zone_id = {"zoneName": "PrimarySync"}
-        super().__init__(service_endpoint, self.params, self.session, zone_id, "private")
+        zone_id: dict[str, Any] = {"zoneName": "PrimarySync"}
+        super().__init__(
+            service_endpoint,
+            self.params,
+            self.session,
+            zone_id,
+            "private",
+            ignore_indexing_state=ignore_indexing_state,
+            check_indexing_state=False,
+        )
+        if check_indexing_state:
+            self.ensure_indexing_checked()
+
+    def ensure_indexing_checked(self) -> None:
+        """Verify the primary library indexing state, resolving moved zones if needed."""
+        if self._primary_ready:
+            return
+        try:
+            super().ensure_indexing_checked()
+        except PyiCloudServiceNotActivatedException as error:
+            # On some accounts Apple moved the library to another zone, such as PrimarySync1,
+            # and PrimarySync no longer exists (#1361). Also list the zones (debug) when
+            # PrimarySync exists but its indexing state check fails, to see whether the same
+            # move is behind it
+            if error.code not in ("ZONE_NOT_FOUND", None):
+                raise
+            zone_ids = self._listed_zone_ids()
+            moved = (
+                self._moved_primary_zone_id(zone_ids)
+                if error.code == "ZONE_NOT_FOUND" and zone_ids is not None
+                else None
+            )
+            if moved is None:
+                raise
+            logger.warning(
+                "The ZONE_NOT_FOUND error above can be ignored: this account's photo library is "
+                "in zone %s, not PrimarySync",
+                moved["zoneName"],
+            )
+            self.zone_id = moved
+            self._indexing_checked = False
+            self.indexing_state_ignored = False
+            self.indexing_check_failed_on_missing_index = False
+            super().ensure_indexing_checked()
+        self._primary_ready = True
 
         # TODO: Does syncToken ever change?
         # self.params.update({
@@ -433,41 +701,90 @@ class PhotosService(PhotoLibrary):
         # self._photo_assets = {}
 
     @property
-    def private_libraries(self) -> Dict[str, PhotoLibrary]:
+    def private_libraries(self) -> dict[str, PhotoLibrary]:
         if not self._private_libraries:
             self._private_libraries = self._fetch_libraries("private")
 
         return self._private_libraries
 
     @property
-    def shared_libraries(self) -> Dict[str, PhotoLibrary]:
+    def shared_libraries(self) -> dict[str, PhotoLibrary]:
         if not self._shared_libraries:
             self._shared_libraries = self._fetch_libraries("shared")
 
         return self._shared_libraries
 
-    def _fetch_libraries(self, library_type: str) -> Dict[str, PhotoLibrary]:
+    def _listed_zone_ids(self) -> Sequence[dict[str, Any]] | None:
+        """The private zones, logged at debug level; None when the list can't be read"""
         try:
-            libraries = {}
+            zone_ids = self._fetch_zone_ids("private")
+        except Exception as error:
+            logger.debug("Could not list the photo library zones: %s", error)
+            return None
+        logger.debug("Photo library zones: %s", ", ".join(str(z.get("zoneName")) for z in zone_ids))
+        return zone_ids
+
+    @staticmethod
+    def _moved_primary_zone_id(zone_ids: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+        """The zone the primary library moved to, when PrimarySync doesn't exist: the first
+        listed zone whose name starts with PrimarySync"""
+        candidates = [
+            z
+            for z in zone_ids
+            if str(z.get("zoneName", "")).startswith("PrimarySync")
+            and z.get("zoneName") != "PrimarySync"
+        ]
+        if len(candidates) > 1:
+            logger.warning(
+                "Several photo library zones could be the library (%s); using %s",
+                ", ".join(str(z["zoneName"]) for z in candidates),
+                candidates[0]["zoneName"],
+            )
+        return candidates[0] if candidates else None
+
+    def _fetch_zone_ids(self, library_type: str) -> Sequence[dict[str, Any]]:
+        """IDs of the zones that exist: without deleted zones, and without entries that only
+        carry an error (zones/list can return those next to the healthy ones)"""
+        url = f"{self.get_service_endpoint(library_type)}/zones/list"
+        request = self.session.post(url, data="{}", headers={"Content-type": "text/plain"})
+        response = request.json()
+        return [
+            zone["zoneID"]
+            for zone in response["zones"]
+            if not zone.get("deleted")
+            and "serverErrorCode" not in zone
+            and "zoneID" in zone
+            and zone["zoneID"].get("zoneName")
+        ]
+
+    def _fetch_libraries(self, library_type: str) -> dict[str, PhotoLibrary]:
+        try:
+            libraries: dict[str, PhotoLibrary] = {}
             service_endpoint = self.get_service_endpoint(library_type)
-            url = f"{service_endpoint}/zones/list"
-            request = self.session.post(url, data="{}", headers={"Content-type": "text/plain"})
-            response = request.json()
-            for zone in response["zones"]:
-                if not zone.get("deleted"):
-                    zone_name = zone["zoneID"]["zoneName"]
-                    service_endpoint = self.get_service_endpoint(library_type)
-                    libraries[zone_name] = PhotoLibrary(
-                        service_endpoint,
-                        self.params,
-                        self.session,
-                        zone_id=zone["zoneID"],
-                        library_type=library_type,
-                    )
-                    # obj_type='CPLAssetByAssetDateWithoutHiddenOrDeleted',
-                    # list_type="CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted",
-                    # direction="ASCENDING", query_filter=None,
-                    # zone_id=zone['zoneID'])
+            for zone_id in self._fetch_zone_ids(library_type):
+                # by name: zones/list adds fields such as ownerRecordName that the default
+                # {"zoneName": "PrimarySync"} doesn't have
+                if library_type == "private" and zone_id["zoneName"] == self.zone_id["zoneName"]:
+                    # the primary library is this object; don't check its indexing state again
+                    libraries[zone_id["zoneName"]] = self
+                    continue
+                # An owner's own shared library is served through the private endpoint's
+                # zone list (the shared endpoint only lists libraries you were invited to),
+                # so a SharedSync zone found here is still a shared library. The endpoint
+                # type stays private, so its albums are still listed.
+                effective_type = (
+                    "shared" if zone_id["zoneName"].startswith("SharedSync-") else library_type
+                )
+                libraries[zone_id["zoneName"]] = PhotoLibrary(
+                    service_endpoint,
+                    self.params,
+                    self.session,
+                    zone_id=zone_id,
+                    library_type=effective_type,
+                    endpoint_type=library_type,
+                    ignore_indexing_state=self.ignore_indexing_state,
+                    check_indexing_state=self._eager_indexing,
+                )
         except Exception as e:
             logger.error(f"library exception: {str(e)}")
         return libraries
@@ -476,35 +793,18 @@ class PhotosService(PhotoLibrary):
         return f"{self._service_root}/database/1/com.apple.photos.cloud/production/{library_type}"
 
 
-def _pick_newer_asset_record(
-    a: Dict[str, Any], b: Dict[str, Any]
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Given two CPLAsset records for the same master, return (kept, dropped),
-    preferring the one with the later addedDate. A record missing addedDate
-    is treated as older than one that has it."""
-    a_added = a["fields"].get("addedDate", {}).get("value")
-    b_added = b["fields"].get("addedDate", {}).get("value")
-    if b_added is None:
-        return a, b
-    if a_added is None:
-        return b, a
-    if b_added > a_added:
-        return b, a
-    return a, b
-
-
 class PhotoAlbum:
     def __init__(
         self,
-        params: Dict[str, Any],
+        params: dict[str, Any],
         session: Session,
         service_endpoint: str,
         name: str,
         list_type: str,
         obj_type: str,
-        query_filter: Sequence[Dict[str, Any]] | None = None,
+        query_filter: Sequence[dict[str, Any]] | None = None,
         page_size: int = 100,
-        zone_id: Dict[str, Any] | None = None,
+        zone_id: dict[str, Any] | None = None,
     ):
         self.name = name
         self.params = params
@@ -517,7 +817,7 @@ class PhotoAlbum:
         self.page_size = page_size
 
         if zone_id:
-            self._zone_id: Dict[str, Any] = zone_id
+            self._zone_id: dict[str, Any] = zone_id
         else:
             self._zone_id = {"zoneName": "PrimarySync"}
 
@@ -551,6 +851,7 @@ class PhotoAlbum:
 
     @property
     def photos(self) -> Generator["PhotoAsset", Any, None]:
+        previous_master_records: dict[str, Any] = {}
         while True:
             request = self.photos_request()
 
@@ -566,45 +867,49 @@ class PhotoAlbum:
 
             response = request.json()
 
-            asset_records: Dict[str, Dict[str, Any]] = {}
-            master_records = []
+            # Iterate per CPLAsset, not per CPLMaster: several assets can share one master (e.g. Photos'
+            # "Duplicate", which copies the asset but not the original file). Apple then returns the master
+            # once and each asset separately, and startRank counts assets. Keying assets by master id kept only
+            # the last asset of such a group (the others were never yielded), and advancing the offset by the
+            # number of masters made the next page start inside this one (one asset yielded twice).
+            asset_records = []
+            master_records: dict[str, Any] = {}
             for rec in response["records"]:
                 if rec["recordType"] == "CPLAsset":
-                    master_id = rec["fields"]["masterRef"]["value"]["recordName"]
-                    existing = asset_records.get(master_id)
-                    if existing is not None:
-                        kept, dropped = _pick_newer_asset_record(existing, rec)
-                        logger.warning(
-                            "Keeping newest of duplicate metadata for asset %s", master_id
-                        )
-                        logger.debug(
-                            "Duplicate CPLAsset for master %s: kept %s (added %s), "
-                            "dropped %s (added %s)",
-                            master_id,
-                            kept["recordName"],
-                            kept["fields"].get("addedDate", {}).get("value"),
-                            dropped["recordName"],
-                            dropped["fields"].get("addedDate", {}).get("value"),
-                        )
-                        asset_records[master_id] = kept
-                    else:
-                        asset_records[master_id] = rec
+                    asset_records.append(rec)
                 elif rec["recordType"] == "CPLMaster":
-                    master_records.append(rec)
+                    master_records[rec["recordName"]] = rec
 
-            master_records_len = len(master_records)
-            if master_records_len:
-                for master_record in master_records:
-                    record_name = master_record["recordName"]
-                    yield PhotoAsset(master_record, asset_records[record_name])
-                    self.increment_offset(1)
-            else:
+            if not asset_records:
+                # A page without assets ends the listing. Say what it held, so an empty page can
+                # be told apart from one with other records (#1562): record types only
+                logger.debug(
+                    "Listing at position %d returned no assets: %d records (%s)",
+                    self.offset,
+                    len(response["records"]),
+                    _record_kinds(response["records"]),
+                )
                 break
+            for asset_record in asset_records:
+                master_id = asset_record["fields"]["masterRef"]["value"]["recordName"]
+                master_record = master_records.get(master_id) or previous_master_records.get(
+                    master_id
+                )
+                if master_record is None:
+                    logger.warning(
+                        "Skipping asset %s: its master record %s was not returned",
+                        asset_record.get("recordName"),
+                        master_id,
+                    )
+                else:
+                    yield PhotoAsset(master_record, asset_record)
+                self.increment_offset(1)
+            previous_master_records = master_records
 
     def increment_offset(self, value: int) -> None:
         self.offset += value
 
-    def _count_query_gen(self, obj_type: str) -> Dict[str, Any]:
+    def _count_query_gen(self, obj_type: str) -> dict[str, Any]:
         query = {
             "batch": [
                 {
@@ -626,9 +931,9 @@ class PhotoAlbum:
         return query
 
     def _list_query_gen(
-        self, offset: int, list_type: str, query_filter: Sequence[Dict[str, None]] | None = None
-    ) -> Dict[str, Any]:
-        query: Dict[str, Any] = {
+        self, offset: int, list_type: str, query_filter: Sequence[dict[str, None]] | None = None
+    ) -> dict[str, Any]:
+        query: dict[str, Any] = {
             "query": {
                 "filterBy": [
                     {
@@ -768,17 +1073,18 @@ class PhotoAlbum:
 
 
 class PhotoAsset:
-    def __init__(self, master_record: Dict[str, Any], asset_record: Dict[str, Any]) -> None:
+    def __init__(self, master_record: dict[str, Any], asset_record: dict[str, Any]) -> None:
         self._master_record = master_record
         self._asset_record = asset_record
 
-        self._versions: Dict[VersionSize, AssetVersion] | None = None
+        self._versions: dict[VersionSize, AssetVersion] | None = None
 
     ITEM_TYPES = {
         "public.heic": AssetItemType.IMAGE,
         "public.heif": AssetItemType.IMAGE,
         "public.jpeg": AssetItemType.IMAGE,
         "public.png": AssetItemType.IMAGE,
+        "public.jpeg-xl": AssetItemType.IMAGE,
         "com.apple.quicktime-movie": AssetItemType.MOVIE,
         "com.adobe.raw-image": AssetItemType.IMAGE,
         "com.canon.cr2-raw-image": AssetItemType.IMAGE,
@@ -794,7 +1100,7 @@ class PhotoAsset:
         "com.olympus.or-raw-image": AssetItemType.IMAGE,
     }
 
-    PHOTO_VERSION_LOOKUP: Dict[VersionSize, str] = {
+    PHOTO_VERSION_LOOKUP: dict[VersionSize, str] = {
         AssetVersionSize.ORIGINAL: "resOriginal",
         AssetVersionSize.ALTERNATIVE: "resOriginalAlt",
         AssetVersionSize.MEDIUM: "resJPEGMed",
@@ -805,7 +1111,7 @@ class PhotoAsset:
         LivePhotoVersionSize.THUMB: "resVidSmall",
     }
 
-    VIDEO_VERSION_LOOKUP: Dict[VersionSize, str] = {
+    VIDEO_VERSION_LOOKUP: dict[VersionSize, str] = {
         AssetVersionSize.ORIGINAL: "resOriginal",
         AssetVersionSize.MEDIUM: "resVidMed",
         AssetVersionSize.THUMB: "resVidSmall",
@@ -826,12 +1132,12 @@ class PhotoAsset:
         """
         fields = self._master_record["fields"]
         if "filenameEnc" in fields:
-            filename_enc: Dict[str, Any] = fields["filenameEnc"]
+            filename_enc: dict[str, Any] = fields["filenameEnc"]
 
-            def _get_value(input: Dict[str, Any]) -> str:
+            def _get_value(input: dict[str, Any]) -> str:
                 return cast(str, input["value"])
 
-            def _get_type(input: Dict[str, Any]) -> str:
+            def _get_type(input: dict[str, Any]) -> str:
                 return cast(str, input["type"])
 
             def _match_type(
@@ -903,14 +1209,28 @@ class PhotoAsset:
         return created_date
 
     @property
-    def asset_date(self) -> datetime:
+    def _asset_datetime(self) -> datetime | None:
+        """The creation date from assetDate (unix milliseconds), or None when
+        iCloud gave no usable one. Epoch plus timedelta instead of
+        fromtimestamp, whose range is platform dependent: on Windows it
+        raises OSError for dates before 1970 (a scanned photo), which
+        neither asset_date nor has_asset_date caught."""
         try:
-            dt = datetime.fromtimestamp(
-                self._asset_record["fields"]["assetDate"]["value"] / 1000.0, tz=pytz.utc
+            return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(
+                milliseconds=self._asset_record["fields"]["assetDate"]["value"]
             )
-        except (KeyError, TypeError, ValueError):
-            dt = datetime.fromtimestamp(0)
-        return dt
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+
+    @property
+    def asset_date(self) -> datetime:
+        dt = self._asset_datetime
+        return dt if dt is not None else datetime.fromtimestamp(0)
+
+    @property
+    def has_asset_date(self) -> bool:
+        """False when iCloud gave no usable creation date and asset_date fell back to 1970"""
+        return self._asset_datetime is not None
 
     @property
     def added_date(self) -> datetime:
@@ -920,11 +1240,20 @@ class PhotoAsset:
         return dt
 
     @property
-    def dimensions(self) -> Tuple[int, int]:
+    def dimensions(self) -> tuple[int, int]:
         return (
             self._master_record["fields"]["resOriginalWidth"]["value"],
             self._master_record["fields"]["resOriginalHeight"]["value"],
         )
+
+    @property
+    def is_screenshot(self) -> bool:
+        """Whether iCloud marks the asset as a screenshot"""
+        subtype = self._asset_record.get("fields", {}).get("assetSubtypeV2", {}).get("value")
+        try:
+            return subtype is not None and int(subtype) == 3
+        except (TypeError, ValueError):
+            return False
 
     @property
     def item_type(self) -> AssetItemType | None:
@@ -942,7 +1271,26 @@ class PhotoAsset:
         from foundation.core import compose
         from foundation.string_utils import endswith, lower
 
-        is_image_ext = compose(endswith((".heic", ".png", ".jpg", ".jpeg")), lower)
+        is_image_ext = compose(
+            endswith(
+                (
+                    ".heic",
+                    ".heif",
+                    ".png",
+                    ".jpg",
+                    ".jpeg",
+                    ".jxl",
+                    ".webp",
+                    ".gif",
+                    ".tif",
+                    ".tiff",
+                    ".avif",
+                    ".bmp",
+                    ".dng",
+                )
+            ),
+            lower,
+        )
 
         if is_image_ext(self.filename):
             return AssetItemType.IMAGE
@@ -958,36 +1306,19 @@ class PhotoAsset:
             return ITEM_TYPE_EXTENSIONS[item_type]
         return "unknown"
 
-    def calculate_version_filename(
-        self,
-        version: AssetVersion,
-        version_size: VersionSize,
-        lp_filename_generator: Callable[[str], str],
-        filename_override: str | None = None,
-    ) -> str:
-        """Calculate filename for a specific asset version."""
-        return calculate_version_filename(
-            self.filename,
-            version,
-            version_size,
-            lp_filename_generator,
-            self.item_type,
-            filename_override,
-        )
-
     @property
-    def versions(self) -> Dict[VersionSize, AssetVersion]:
+    def versions(self) -> dict[VersionSize, AssetVersion]:
         if not self._versions:
-            _versions: Dict[VersionSize, AssetVersion] = {}
+            _versions: dict[VersionSize, AssetVersion] = {}
             if self.item_type == AssetItemType.MOVIE:
-                typed_version_lookup: Dict[VersionSize, str] = self.VIDEO_VERSION_LOOKUP
+                typed_version_lookup: dict[VersionSize, str] = self.VIDEO_VERSION_LOOKUP
             else:
                 typed_version_lookup = self.PHOTO_VERSION_LOOKUP
 
             # self._master_record["dummy"] ## to trigger dump
 
             for key, prefix in typed_version_lookup.items():
-                f: Dict[str, Any] | None = None
+                f: dict[str, Any] | None = None
                 if f"{prefix}Res" in self._asset_record["fields"]:
                     f = self._asset_record["fields"]
                 if not f and f"{prefix}Res" in self._master_record["fields"]:
@@ -1009,13 +1340,23 @@ class PhotoAsset:
 
                     _versions[key] = AssetVersion(size, url, asset_type, checksum)
 
+            if self.item_type != AssetItemType.MOVIE:
+                medium_prefix = self.PHOTO_VERSION_LOOKUP[LivePhotoVersionSize.MEDIUM]
+                edited_video = (
+                    LivePhotoVersionSize.MEDIUM
+                    if f"{medium_prefix}Res" in self._asset_record["fields"]
+                    else LivePhotoVersionSize.ORIGINAL
+                )
+                if edited_video in _versions:
+                    _versions[LivePhotoVersionSize.ADJUSTED] = _versions[edited_video]
+
             self._versions = _versions
 
         return self._versions
 
     def versions_with_raw_policy(
         self, raw_policy: RawTreatmentPolicy
-    ) -> Dict[VersionSize, AssetVersion]:
+    ) -> dict[VersionSize, AssetVersion]:
         """
         Get asset versions with the specified raw policy applied.
 

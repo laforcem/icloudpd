@@ -35,9 +35,7 @@ def build_application(
     review: ReviewService | None = None,
 ) -> tuple[Dispatcher, web.Application]:
     dispatcher = Dispatcher()
-    dispatcher.include_router(
-        build_router(client, state, waiter, config.allowed_chat_ids, review)
-    )
+    dispatcher.include_router(build_router(client, state, waiter, config.allowed_chat_ids, review))
 
     async def on_session_expired(event: dict[str, Any]) -> None:
         text = session_expired_text(
@@ -61,9 +59,7 @@ def build_application(
         else:
             text = session_expiring_soon_text(username, message)
             for chat_id in config.allowed_chat_ids:
-                await bot.send_message(
-                    chat_id, text, reply_markup=force_reauth_keyboard(username)
-                )
+                await bot.send_message(chat_id, text, reply_markup=force_reauth_keyboard(username))
 
     async def on_mfa_accepted(event: dict[str, Any]) -> None:
         waiter.resolve(success=True, error=None, username=event.get("username"))

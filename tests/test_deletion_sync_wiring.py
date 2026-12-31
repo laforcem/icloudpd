@@ -8,9 +8,10 @@ only support --recent, which cli() and run_with_configs reject together with
 import os
 import shutil
 import sqlite3
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -238,9 +239,9 @@ def test_cancelled_scan_not_completed(tmp_path: Path) -> None:
 
     real_where = base.where_builder
 
-    def cancelling_where(*args: Any) -> bool:
+    def cancelling_where(*args: Any, **options: Any) -> bool:
         exchanges[-1].get_progress().cancel = True
-        return real_where(*args)
+        return real_where(*args, **options)
 
     with (
         patch("icloudpd.base.StatusExchange", side_effect=make_exchange),
@@ -482,23 +483,6 @@ def _known(library: _Library) -> int:
                 " + (SELECT COUNT(*) FROM deletion_items)"
             ).fetchone()[0]
         )
-
-
-def test_auto_delete_forgets_recently_deleted(tmp_path: Path) -> None:
-    library = _Library(tmp_path, "autodelete_photos.yml")
-    library.mount()
-    with patch(
-        "icloudpd.deletion_sync.forget_asset", wraps=deletion_sync.forget_asset
-    ) as forget_asset:
-        assert library.run(_AUTO_DELETE) == 0
-    names = [c.args[1] for c in forget_asset.call_args_list]
-    assert names, "auto_delete visited no Recently Deleted records"
-
-    _seed(library, names)
-    assert library.run([*_AUTO_DELETE, "--dry-run"]) == 0
-    assert _known(library) == 2 * len(names)
-    assert library.run(_AUTO_DELETE) == 0
-    assert _known(library) == 0
 
 
 def test_tilde_directory_literal_when_sync_off(

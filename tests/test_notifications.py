@@ -95,7 +95,6 @@ class NotifyTestCase(TestCase):
             _, kwargs = run_mock.call_args
             self.assertEqual(kwargs["timeout"], 2.5)
 
-
     def test_notify_returns_true_when_no_script_configured(self) -> None:
         self.assertTrue(notifications.notify(self.logger, None, self.event))
 

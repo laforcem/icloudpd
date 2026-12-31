@@ -1,7 +1,6 @@
 import responses
-from requests.exceptions import ConnectionError as RequestsConnectionError
-
 from bot.icloudpd_client import IcloudpdClient
+from requests.exceptions import ConnectionError as RequestsConnectionError
 
 
 @responses.activate

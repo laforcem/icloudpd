@@ -16,7 +16,8 @@ import datetime
 import json
 import logging
 import os
-from typing import Iterable, Protocol
+from collections.abc import Iterable
+from typing import Protocol
 
 from icloudpd import notifications
 from pyicloud_ipd.base import PyiCloudService, sanitize_apple_id
@@ -51,7 +52,7 @@ def earliest_relevant_expiry(cookies: Iterable[_CookieLike]) -> datetime.datetim
     ]
     if not expiries:
         return None
-    return datetime.datetime.fromtimestamp(min(expiries), tz=datetime.timezone.utc)
+    return datetime.datetime.fromtimestamp(min(expiries), tz=datetime.UTC)
 
 
 def state_file_path(cookie_directory: str, username: str) -> str:
@@ -113,12 +114,16 @@ def check_and_notify(
     if notification_script is None or warning_days <= 0:
         return
 
-    expires_at = earliest_relevant_expiry(icloud.session.cookies)
+    try:
+        expires_at = earliest_relevant_expiry(icloud.session.cookies)
+    except TypeError as ex:
+        logger.debug("Could not read session cookies for %s: %s", username, ex)
+        return
     if expires_at is None:
         logger.debug("No expiring session cookie found for %s, skipping expiry check", username)
         return
 
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     days_remaining = (expires_at - now).total_seconds() / 86400
     if days_remaining > warning_days:
         return

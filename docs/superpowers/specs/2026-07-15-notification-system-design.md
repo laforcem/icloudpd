@@ -35,7 +35,12 @@ Three transport shapes were considered — JSON on stdin, environment variables,
 **No built-in email (or any other) integration.** The existing SMTP path is deleted outright, not migrated. Rationale: a transport-agnostic script hook lets every user integrate whatever they actually use (email via `mail`/`msmtp`, Telegram, Slack, a webhook, a log aggregator) with a few lines of their own script, without this project taking on the maintenance burden of N built-in integrations it would need to keep working against N external APIs. This is a deliberate, real breaking change for any existing user of `--smtp-*` — acceptable here since the old path only ever covered one narrow event and this is a maintained fork, not an upstream-compatible release.
 
 ```python
-def notify(logger: logging.Logger, script_path: str | None, event: NotificationEvent, timeout_s: float = 10.0) -> None: ...
+def notify(
+    logger: logging.Logger,
+    script_path: str | None,
+    event: NotificationEvent,
+    timeout_s: float = 10.0,
+) -> None: ...
 ```
 
 `notify()` is called at each event site (today: only the auth-expiry site; later: the two deletion-sync sites). If `script_path` is `None` (not configured), it's a no-op. Otherwise it serializes `event` to JSON and runs the script with that JSON as stdin, via `subprocess.run(..., input=..., timeout=timeout_s)`.
@@ -45,11 +50,11 @@ def notify(logger: logging.Logger, script_path: str | None, event: NotificationE
 ```python
 @dataclass(frozen=True)
 class NotificationEvent:
-    event_type: str          # closed set: "session_expired" | "deletion_sync_summary" | "deletion_sync_threshold_tripped"
-    timestamp: str            # UTC ISO 8601
+    event_type: str  # closed set: "session_expired" | "deletion_sync_summary" | "deletion_sync_threshold_tripped"
+    timestamp: str  # UTC ISO 8601
     username: str
-    message: str              # human-readable one-liner; a script that does nothing but forward this verbatim still produces a sane alert
-    data: dict[str, Any]      # event-specific structured fields
+    message: str  # human-readable one-liner; a script that does nothing but forward this verbatim still produces a sane alert
+    data: dict[str, Any]  # event-specific structured fields
 ```
 
 `message` exists so the simplest possible integration script (`cat stdin | jq -r .message | <send-it-somewhere>`) already works. `data` is where event-specific detail goes — e.g. for `deletion_sync_summary`: `{"count": int, "record_names": list[str]}` (list included only below whatever display threshold the deletion-sync feature settles on — its own design decision, not this one's). Adding a new event type later means adding a new `event_type` string and its `data` shape; `notify()` and the transport code never change.

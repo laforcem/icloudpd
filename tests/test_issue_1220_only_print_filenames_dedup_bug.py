@@ -11,7 +11,6 @@ Bug Description:
 
 import inspect
 import os
-from typing import List, Tuple
 from unittest import TestCase
 
 import pytest
@@ -40,7 +39,7 @@ class Issue1220OnlyPrintFilenamesDeduplicationBugTest(TestCase):
 
         # Create files that will trigger deduplication scenarios
         # We create files with different sizes than what the mock will return
-        files_to_create: List[Tuple[str, str, int]] = [
+        files_to_create: list[tuple[str, str, int]] = [
             (
                 os.path.join("2018", "07", "31"),
                 "IMG_7409.MOV",
@@ -49,7 +48,7 @@ class Issue1220OnlyPrintFilenamesDeduplicationBugTest(TestCase):
         ]
 
         # With --only-print-filenames, NO files should be downloaded
-        files_to_download: List[Tuple[str, str]] = []
+        files_to_download: list[tuple[str, str]] = []
 
         data_dir, result = run_icloudpd_test(
             self.assertEqual,

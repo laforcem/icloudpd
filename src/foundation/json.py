@@ -1,7 +1,8 @@
 import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial, singledispatch
 from operator import is_, not_
-from typing import Any, Callable, Iterable, Mapping, Sequence, Tuple, TypeVar
+from typing import Any, TypeVar
 
 from foundation import non_empty_pairs
 from foundation.core import compose, flip, fst
@@ -15,7 +16,7 @@ T2 = TypeVar("T2")
 Context = str
 
 
-def extract_context(context: Context, pair: Tuple[str, T1]) -> Tuple[Context, T1]:
+def extract_context(context: Context, pair: tuple[str, T1]) -> tuple[Context, T1]:
     from foundation.string_utils import endswith
 
     should_add_dot = context and not endswith(".")(context)
@@ -23,7 +24,7 @@ def extract_context(context: Context, pair: Tuple[str, T1]) -> Tuple[Context, T1
     return (new_context, pair[1])
 
 
-Rule = Tuple[re.Pattern[str], Callable[[str], str | None]]
+Rule = tuple[re.Pattern[str], Callable[[str], str | None]]
 
 
 def first(input: Iterable[T1]) -> T1 | StopIteration:
@@ -73,7 +74,7 @@ def _(input: str, context: Context, rules: Sequence[Rule]) -> str | None:
 
 
 @_apply_rules_internal.register(tuple)
-def _(input: Tuple[str, Any], context: Context, rules: Sequence[Rule]) -> Any:
+def _(input: tuple[str, Any], context: Context, rules: Sequence[Rule]) -> Any:
     # print(f"TUPLE {context} {input}")
     first_found_rule = first_matching_rule(context, rules)
     if first_found_rule is None:

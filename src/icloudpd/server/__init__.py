@@ -1,10 +1,13 @@
 import os
 import sys
+from collections.abc import Mapping
 from logging import Logger
+from typing import Any, Dict
 
 import waitress
 from flask import Flask, Response, jsonify, make_response, render_template, request
 
+from icloudpd.activity import DEFAULT_LIMIT, MAX_ENTRIES, activity_log
 from icloudpd.password_provider import PasswordProvider
 from icloudpd.status import Status, StatusExchange
 from pyicloud_ipd.base import session_file_path
@@ -30,7 +33,12 @@ def _password_requires_manual_entry(_status_exchange: StatusExchange) -> bool:
     return PasswordProvider.WEBUI in global_config.password_providers
 
 
-def build_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
+def without_secrets(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Config fields to show on the status page, without passwords (e.g. password, smtp_password)"""
+    return {key: value for key, value in config.items() if not key.endswith("password")}
+
+
+def create_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
     app = Flask(__name__)
     app.logger = logger
     # for running in pyinstaller
@@ -58,8 +66,10 @@ def build_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
                 status=_status,
                 error=_error,
                 progress=_progress,
-                global_config=vars(_global_config) if _global_config else None,
-                user_configs=[vars(uc) for uc in _user_configs] if _user_configs else [],
+                global_config=without_secrets(vars(_global_config)) if _global_config else None,
+                user_configs=[without_secrets(vars(uc)) for uc in _user_configs]
+                if _user_configs
+                else [],
                 current_user=_current_user,
             )
         if _status == Status.AWAITING_MFA_TRIGGER:
@@ -68,6 +78,8 @@ def build_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
             return render_template("code.html", error=_error, current_user=_current_user)
         if _status == Status.AWAITING_PASSWORD:
             return render_template("password.html", error=_error, current_user=_current_user)
+        if _status == Status.NEED_LOGIN_CONFIRMATION:
+            return render_template("login_confirm.html", error=_error, current_user=_current_user)
         return render_template("status.html", status=_status)
 
     @app.route("/status.json", methods=["GET"])
@@ -77,11 +89,53 @@ def build_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
                 "status": str(_status_exchange.get_status()),
                 "error": _status_exchange.get_error(),
                 "current_user": _status_exchange.get_current_user(),
-                "password_requires_manual_entry": _password_requires_manual_entry(
-                    _status_exchange
-                ),
+                "password_requires_manual_entry": _password_requires_manual_entry(_status_exchange),
             }
         )
+
+    def api_enabled() -> bool:
+        config = _status_exchange.get_global_config()
+        return config is not None and config.webui_api
+
+    @app.route("/api/status", methods=["GET"])
+    def get_api_status() -> Response:
+        if not api_enabled():
+            return make_response("Not found", 404)
+        _status = _status_exchange.get_status()
+        _progress = _status_exchange.get_progress()
+
+        if _status != Status.IDLE:
+            state = _status.value
+        elif _progress.running:
+            state = "syncing"
+        elif _progress.waiting != 0:
+            state = "waiting"
+        else:
+            state = "idle"
+
+        return jsonify(
+            {
+                "state": state,
+                "status": _status.value,
+                "error": _status_exchange.get_error(),
+                "downloaded_total": activity_log.total,
+                "progress": {
+                    "photos_count": _progress.photos_count,
+                    "photos_counter": _progress.photos_counter,
+                    "photos_percent": _progress.photos_percent,
+                    "last_message": _progress.photos_last_message,
+                    "waiting_seconds": _progress.waiting,
+                },
+            }
+        )
+
+    @app.route("/api/activity", methods=["GET"])
+    def get_api_activity() -> Response:
+        if not api_enabled():
+            return make_response("Not found", 404)
+        limit = request.args.get("limit", default=DEFAULT_LIMIT, type=int)
+        limit = DEFAULT_LIMIT if limit is None else max(0, min(limit, MAX_ENTRIES))
+        return jsonify({"total": activity_log.total, "files": activity_log.snapshot(limit)})
 
     @app.route("/code", methods=["POST"])
     def set_code() -> Response | str:
@@ -145,6 +199,13 @@ def build_app(logger: Logger, _status_exchange: StatusExchange) -> Flask:
         _status_exchange.get_progress().resume = True
         return make_response("", 204)
 
+    @app.route("/login/confirm", methods=["POST"])
+    def confirm_login() -> Response | str:
+        _current_user = _status_exchange.get_current_user()
+        if _status_exchange.confirm_login():
+            return render_template("login_confirmed.html", current_user=_current_user)
+        return make_response("Sign-in is not waiting for confirmation", 409)
+
     @app.route("/resume", methods=["POST"])
     def resume() -> Response | str:
         _status_exchange.get_progress().resume = True
@@ -170,4 +231,8 @@ def serve_app(
     # needs to see, so make sure it isn't silently swallowed by that.
     logger.disabled = False
     logger.info("Open http://localhost:%d/ to enter your password or MFA code.", port)
-    return waitress.serve(build_app(logger, _status_exchange), host=host, port=port)
+    return waitress.serve(create_app(logger, _status_exchange), host=host, port=port)
+
+
+# name used by this fork's callers
+build_app = create_app

@@ -13,9 +13,10 @@ import os
 import sqlite3
 import time
 import urllib.parse
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from logging import Logger
-from typing import Any, Callable, Dict, Iterator, Sequence
+from typing import Any, Dict
 
 import waitress
 from flask import Flask, Response, jsonify, make_response, request
@@ -44,12 +45,12 @@ class _Entry:
     db_path: str
 
 
-def entry_keys(user_configs: Sequence[UserConfig]) -> Dict[str, UserConfig]:
+def entry_keys(user_configs: Sequence[UserConfig]) -> dict[str, UserConfig]:
     """Map entry key -> config for every entry with sync_deletions.
 
     Raises EntryKeyCollision when two such entries share a key.
     """
-    keyed: Dict[str, UserConfig] = {}
+    keyed: dict[str, UserConfig] = {}
     for user_config in user_configs:
         if not user_config.sync_deletions:
             continue
@@ -64,7 +65,7 @@ def entry_keys(user_configs: Sequence[UserConfig]) -> Dict[str, UserConfig]:
     return keyed
 
 
-def _entries(user_configs: Sequence[UserConfig]) -> Dict[str, _Entry]:
+def _entries(user_configs: Sequence[UserConfig]) -> dict[str, _Entry]:
     return {
         key: _Entry(
             key=key,
@@ -248,7 +249,7 @@ def build_control_app(
             jsonify({"batch_token": ex.batch_token, "keep_token": ex.keep_token}), 409
         )
 
-    def body() -> Dict[str, Any] | None:
+    def body() -> dict[str, Any] | None:
         data = request.get_json(silent=True)
         return data if isinstance(data, dict) else None
 

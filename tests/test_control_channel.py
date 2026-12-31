@@ -5,7 +5,8 @@ import pathlib
 import sqlite3
 import threading
 import time
-from typing import Any, Iterator, Sequence
+from collections.abc import Iterator, Sequence
+from typing import Any
 from unittest.mock import patch
 from urllib.parse import quote
 

@@ -6,6 +6,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock
 
 from icloudpd.xmp_sidecar import generate_xmp_file
+from pyicloud_ipd.version_size import AssetVersionSize
 
 
 class GenerateXMPFile(TestCase):
@@ -20,18 +21,24 @@ class GenerateXMPFile(TestCase):
         self.tmpdir.cleanup()
 
     def test_writes_file_when_none_exists(self) -> None:
-        generate_xmp_file(self.logger, self.download_path, self.asset_record, dry_run=False)
+        generate_xmp_file(
+            self.logger, self.download_path, self.asset_record, False, AssetVersionSize.ORIGINAL
+        )
         self.assertTrue(os.path.exists(self.sidecar_path))
 
     def test_skips_rewrite_when_content_unchanged(self) -> None:
-        generate_xmp_file(self.logger, self.download_path, self.asset_record, dry_run=False)
+        generate_xmp_file(
+            self.logger, self.download_path, self.asset_record, False, AssetVersionSize.ORIGINAL
+        )
         with open(self.sidecar_path, "rb") as f:
             first_content = f.read()
         first_mtime = os.path.getmtime(self.sidecar_path)
         # back-date mtime so a rewrite would be detectable
         os.utime(self.sidecar_path, (first_mtime - 10, first_mtime - 10))
 
-        generate_xmp_file(self.logger, self.download_path, self.asset_record, dry_run=False)
+        generate_xmp_file(
+            self.logger, self.download_path, self.asset_record, False, AssetVersionSize.ORIGINAL
+        )
 
         with open(self.sidecar_path, "rb") as f:
             second_content = f.read()
@@ -39,14 +46,18 @@ class GenerateXMPFile(TestCase):
         self.assertEqual(first_mtime - 10, os.path.getmtime(self.sidecar_path))
 
     def test_rewrites_file_when_content_differs(self) -> None:
-        generate_xmp_file(self.logger, self.download_path, self.asset_record, dry_run=False)
+        generate_xmp_file(
+            self.logger, self.download_path, self.asset_record, False, AssetVersionSize.ORIGINAL
+        )
 
         # base64("New Title") — a genuinely different caption must still get written
         self.asset_record["fields"]["captionEnc"] = {
             "value": "TmV3IFRpdGxl",
             "type": "ENCRYPTED_BYTES",
         }
-        generate_xmp_file(self.logger, self.download_path, self.asset_record, dry_run=False)
+        generate_xmp_file(
+            self.logger, self.download_path, self.asset_record, False, AssetVersionSize.ORIGINAL
+        )
 
         with open(self.sidecar_path, "rb") as f:
             content = f.read()

@@ -2,8 +2,9 @@ import json
 import logging
 import os
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -25,6 +26,7 @@ def _reset_guard() -> Iterator[None]:
 @pytest.fixture
 def events() -> Iterator[list[NotificationEvent]]:
     captured: list[NotificationEvent] = []
+
     def fake_notify(_logger: Any, _script: Any, event: NotificationEvent) -> bool:
         captured.append(event)
         return True

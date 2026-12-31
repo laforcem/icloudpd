@@ -8,7 +8,6 @@ timeout (`lock_timeout`) and give up rather than tie up a worker thread.
 """
 
 import threading
-from typing import Dict
 
 from pyicloud_ipd.base import PyiCloudService
 from pyicloud_ipd.exceptions import PyiCloud2SARequiredException
@@ -21,9 +20,9 @@ class SessionRegistry:
     def __init__(self) -> None:
         self.lock_timeout = LOCK_TIMEOUT_SECONDS
         self._guard = threading.Lock()
-        self._locks: Dict[str, threading.RLock] = {}
-        self._services: Dict[str, PyiCloudService] = {}
-        self._last_refresh: Dict[str, float] = {}
+        self._locks: dict[str, threading.RLock] = {}
+        self._services: dict[str, PyiCloudService] = {}
+        self._last_refresh: dict[str, float] = {}
 
     def lock(self, username: str) -> threading.RLock:
         """The account's lock; created on first use, the same object forever."""

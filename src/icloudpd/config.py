@@ -1,10 +1,11 @@
 import datetime
 import pathlib
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 from icloudpd.deletion_sync import DeletionCommand
 from icloudpd.log_level import LogLevel
+from icloudpd.login_confirmation import LoginConfirmation
 from icloudpd.mfa_provider import MFAProvider
 from icloudpd.password_provider import PasswordProvider
 from pyicloud_ipd.file_match import FileMatchPolicy
@@ -17,6 +18,7 @@ from pyicloud_ipd.version_size import AssetVersionSize, LivePhotoVersionSize
 class _DefaultConfig:
     directory: str
     auth_only: bool
+    adp_web_access: bool = False
     cookie_directory: str
     state_directory: str | None
     require_mount_marker: bool
@@ -35,6 +37,11 @@ class _DefaultConfig:
     xmp_sidecar: bool
     force_size: bool
     auto_delete: bool
+    prune_orphans: bool = False
+    live_photo_directory: str | None = None
+    screenshot_directory: str | None = None
+    video_directory: str | None = None
+    prune_orphans_adopt_existing: bool = False
     folder_structure: str
     set_exif_datetime: bool
     notification_script: pathlib.Path | None
@@ -50,6 +57,14 @@ class _DefaultConfig:
     skip_created_before: datetime.datetime | datetime.timedelta | None
     skip_created_after: datetime.datetime | datetime.timedelta | None
     skip_photos: bool
+    delete_list: pathlib.Path | None = None
+    delete_list_max: int = 50
+    delete_list_allow_undated: bool = False
+    skip_screenshots: bool = False
+    exclude_filenames: Sequence[str] = ()
+    temp_suffix: str = ".part"
+    xmp_sidecar_only: bool = False
+    ignore_indexing_state: bool = False
 
 
 @dataclass(kw_only=True)
@@ -76,3 +91,8 @@ class GlobalConfig:
     control_token_file: str | None
     control_port: int
     deletion_command: DeletionCommand | None = None
+    mfa_auto_push: bool = True
+    webui_host: str = "0.0.0.0"
+    webui_api: bool = False
+    webui_url: str | None = None
+    login_confirmation: LoginConfirmation = LoginConfirmation.NONE

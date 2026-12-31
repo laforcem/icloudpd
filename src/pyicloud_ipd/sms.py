@@ -1,6 +1,7 @@
 import json
+from collections.abc import Mapping, Sequence
 from html.parser import HTMLParser
-from typing import Any, List, Mapping, NamedTuple, Protocol, Sequence, Tuple
+from typing import Any, NamedTuple, Protocol
 
 
 class _SMSParser(HTMLParser):
@@ -10,7 +11,7 @@ class _SMSParser(HTMLParser):
         self._is_boot_args = False
         self.sms_data: Mapping[str, Any] = {}
 
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "script":
             self._is_boot_args = ("type", "application/json") in attrs and (
                 "class",
@@ -66,8 +67,8 @@ def parse_trusted_phone_numbers_payload(content: str) -> Sequence[TrustedDevice]
     parser.feed(content)
     parser.close()
     twoSV = parser.sms_data.get("direct", {}).get("twoSV", {})
-    numbers: Sequence[Mapping[str, Any]] = (
-        twoSV.get("phoneNumberVerification", {}).get("trustedPhoneNumbers", [])
+    numbers: Sequence[Mapping[str, Any]] = twoSV.get("phoneNumberVerification", {}).get(
+        "trustedPhoneNumbers", []
     )
     if not numbers:
         # Apple moved trustedPhoneNumbers into bridgeInitiateData.phoneNumberVerification (2026+)

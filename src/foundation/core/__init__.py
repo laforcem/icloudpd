@@ -1,5 +1,6 @@
+from collections.abc import Callable, Iterable
 from itertools import chain, islice, tee, zip_longest
-from typing import Callable, Iterable, Tuple, TypeGuard, TypeVar
+from typing import Tuple, TypeGuard, TypeVar
 
 _T_contra = TypeVar("_T_contra", contravariant=True)
 _T2_contra = TypeVar("_T2_contra", contravariant=True)
@@ -137,7 +138,7 @@ def curry3(
     return _intern
 
 
-def fst(t: Tuple[_T_inv, _T2_contra]) -> _T_inv:
+def fst(t: tuple[_T_inv, _T2_contra]) -> _T_inv:
     """get first of tuple
     >>> fst((1, 2)) == 1
     True
@@ -145,7 +146,7 @@ def fst(t: Tuple[_T_inv, _T2_contra]) -> _T_inv:
     return t[0]
 
 
-def snd(t: Tuple[_T_contra, _T_inv]) -> _T_inv:
+def snd(t: tuple[_T_contra, _T_inv]) -> _T_inv:
     """get second of tuple
     >>> snd((1, 2)) == 2
     True
@@ -173,17 +174,17 @@ def flip(
 
 def compact2(
     func: Callable[[_T_contra, _T2_contra], _T_co],
-) -> Callable[[Tuple[_T_contra, _T2_contra]], _T_co]:
+) -> Callable[[tuple[_T_contra, _T2_contra]], _T_co]:
     """Compacts two parameters into one tuple"""
 
-    def _intern(input: Tuple[_T_contra, _T2_contra]) -> _T_co:
+    def _intern(input: tuple[_T_contra, _T2_contra]) -> _T_co:
         return func(fst(input), snd(input))
 
     return _intern
 
 
 def expand2(
-    func: Callable[[Tuple[_T_contra, _T2_contra]], _T_co],
+    func: Callable[[tuple[_T_contra, _T2_contra]], _T_co],
 ) -> Callable[[_T_contra, _T2_contra], _T_co]:
     def _intern(input: _T_contra, input2: _T2_contra) -> _T_co:
         return func((input, input2))
@@ -209,8 +210,8 @@ def pipe2(
 def arrow(
     func1: Callable[[_T_contra], _T_co],
     func2: Callable[[_T2_contra], _T2_co],
-    inp: Tuple[_T_contra, _T2_contra],
-) -> Tuple[_T_co, _T2_co]:
+    inp: tuple[_T_contra, _T2_contra],
+) -> tuple[_T_co, _T2_co]:
     """applies different functions for elements of the tuple like Control.Arrow ***"""
 
     return (func1(inp[0]), func2(inp[1]))
@@ -278,7 +279,7 @@ def map_(f: Callable[[_T_contra], _T_co], p1: Iterable[_T_contra]) -> Iterable[_
     return map(f, p1)
 
 
-def tee_(inp: Iterable[_T_contra]) -> Tuple[Iterable[_T_contra], Iterable[_T_contra]]:
+def tee_(inp: Iterable[_T_contra]) -> tuple[Iterable[_T_contra], Iterable[_T_contra]]:
     """
     duplicate iterable
     >>> inp = [1, 2, 3]
@@ -293,8 +294,8 @@ def tee_(inp: Iterable[_T_contra]) -> Tuple[Iterable[_T_contra], Iterable[_T_con
 
 
 def zip_longest_(
-    inp: Tuple[Iterable[_T_inv], Iterable[_T2_inv]],
-) -> Iterable[Tuple[_T_inv | None, _T2_inv | None]]:
+    inp: tuple[Iterable[_T_inv], Iterable[_T2_inv]],
+) -> Iterable[tuple[_T_inv | None, _T2_inv | None]]:
     """
     zip tuple of iterables into iterable of tuples
     >>> inp = ([1, 2], [4, 5, 6])
@@ -305,8 +306,8 @@ def zip_longest_(
 
 
 def unzip(
-    inp: Iterable[Tuple[_T_inv, _T2_inv]],
-) -> Tuple[Iterable[_T_inv], Iterable[_T2_inv]]:
+    inp: Iterable[tuple[_T_inv, _T2_inv]],
+) -> tuple[Iterable[_T_inv], Iterable[_T2_inv]]:
     """
     unzip iterable of tuples
     >>> a, b = unzip([(1, 2), (3, 4), (5, 6)])
@@ -315,8 +316,8 @@ def unzip(
     >>> list(b)
     [2, 4, 6]
     """
-    fst_i: Callable[[Iterable[Tuple[_T_inv, _T2_inv]]], Iterable[_T_inv]] = partial_1_1(map_, fst)
-    snd_i: Callable[[Iterable[Tuple[_T_inv, _T2_inv]]], Iterable[_T2_inv]] = partial_1_1(map_, snd)
+    fst_i: Callable[[Iterable[tuple[_T_inv, _T2_inv]]], Iterable[_T_inv]] = partial_1_1(map_, fst)
+    snd_i: Callable[[Iterable[tuple[_T_inv, _T2_inv]]], Iterable[_T2_inv]] = partial_1_1(map_, snd)
     split = partial_2_1(arrow, fst_i, snd_i)
     func = compose(split, tee_)
     return func(inp)

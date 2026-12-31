@@ -258,22 +258,19 @@ And update its call site (around line 429) to pass the new partial:
 Finally, update the `authenticator(...)` call inside `core_single_run` (around line 894-908) to pass it through:
 
 ```python
-            icloud = authenticator(
-                logger,
-                global_config.domain,
-                {
-                    provider.value: functions
-                    for provider, functions in password_providers_dict.items()
-                },
-                global_config.mfa_provider,
-                status_exchange,
-                user_config.username,
-                notificator,
-                notify_mfa_result,
-                partial(append_response, captured_responses),
-                user_config.cookie_directory,
-                os.environ.get("CLIENT_ID"),
-            )
+icloud = authenticator(
+    logger,
+    global_config.domain,
+    {provider.value: functions for provider, functions in password_providers_dict.items()},
+    global_config.mfa_provider,
+    status_exchange,
+    user_config.username,
+    notificator,
+    notify_mfa_result,
+    partial(append_response, captured_responses),
+    user_config.cookie_directory,
+    os.environ.get("CLIENT_ID"),
+)
 ```
 
 - [ ] **Step 5: Run the tests to verify they pass**
@@ -1138,6 +1135,7 @@ def build_router(
 ) -> Router:
     router = Router()
     ...
+
     @router.message()
     async def _message(message: Message) -> None:
         await handle_message(message, client, state, allowed_chat_ids)
@@ -1156,6 +1154,7 @@ def build_router(
 ) -> Router:
     router = Router()
     ...
+
     @router.message()
     async def _message(message: Message) -> None:
         await handle_message(message, client, state, waiter, allowed_chat_ids)
@@ -1198,60 +1197,63 @@ from bot.mfa_waiter import MfaResultWaiter
 Change:
 
 ```python
-    bot = Bot(token=config.bot_token)
-    dispatcher = Dispatcher()
-    client = IcloudpdClient(config.icloudpd_base_url)
-    state = ChatState()
-    dispatcher.include_router(build_router(client, state, config.allowed_chat_ids))
+bot = Bot(token=config.bot_token)
+dispatcher = Dispatcher()
+client = IcloudpdClient(config.icloudpd_base_url)
+state = ChatState()
+dispatcher.include_router(build_router(client, state, config.allowed_chat_ids))
 
-    async def on_session_expired(event: dict[str, Any]) -> None:
-        text = session_expired_text(
-            event.get("username", "unknown account"), event.get("message", "")
-        )
-        for chat_id in config.allowed_chat_ids:
-            await bot.send_message(chat_id, text, reply_markup=start_2fa_keyboard())
 
-    async def on_session_expiring_soon(event: dict[str, Any]) -> None:
-        username = event.get("username", "unknown account")
-        text = session_expiring_soon_text(username, event.get("message", ""))
-        for chat_id in config.allowed_chat_ids:
-            await bot.send_message(chat_id, text, reply_markup=force_reauth_keyboard(username))
+async def on_session_expired(event: dict[str, Any]) -> None:
+    text = session_expired_text(event.get("username", "unknown account"), event.get("message", ""))
+    for chat_id in config.allowed_chat_ids:
+        await bot.send_message(chat_id, text, reply_markup=start_2fa_keyboard())
 
-    notify_app = build_notify_app(on_session_expired, on_session_expiring_soon)
+
+async def on_session_expiring_soon(event: dict[str, Any]) -> None:
+    username = event.get("username", "unknown account")
+    text = session_expiring_soon_text(username, event.get("message", ""))
+    for chat_id in config.allowed_chat_ids:
+        await bot.send_message(chat_id, text, reply_markup=force_reauth_keyboard(username))
+
+
+notify_app = build_notify_app(on_session_expired, on_session_expiring_soon)
 ```
 
 to:
 
 ```python
-    bot = Bot(token=config.bot_token)
-    dispatcher = Dispatcher()
-    client = IcloudpdClient(config.icloudpd_base_url)
-    state = ChatState()
-    waiter = MfaResultWaiter()
-    dispatcher.include_router(build_router(client, state, waiter, config.allowed_chat_ids))
+bot = Bot(token=config.bot_token)
+dispatcher = Dispatcher()
+client = IcloudpdClient(config.icloudpd_base_url)
+state = ChatState()
+waiter = MfaResultWaiter()
+dispatcher.include_router(build_router(client, state, waiter, config.allowed_chat_ids))
 
-    async def on_session_expired(event: dict[str, Any]) -> None:
-        text = session_expired_text(
-            event.get("username", "unknown account"), event.get("message", "")
-        )
-        for chat_id in config.allowed_chat_ids:
-            await bot.send_message(chat_id, text, reply_markup=start_2fa_keyboard())
 
-    async def on_session_expiring_soon(event: dict[str, Any]) -> None:
-        username = event.get("username", "unknown account")
-        text = session_expiring_soon_text(username, event.get("message", ""))
-        for chat_id in config.allowed_chat_ids:
-            await bot.send_message(chat_id, text, reply_markup=force_reauth_keyboard(username))
+async def on_session_expired(event: dict[str, Any]) -> None:
+    text = session_expired_text(event.get("username", "unknown account"), event.get("message", ""))
+    for chat_id in config.allowed_chat_ids:
+        await bot.send_message(chat_id, text, reply_markup=start_2fa_keyboard())
 
-    async def on_mfa_result(event: dict[str, Any]) -> None:
-        data = event.get("data", {})
-        waiter.resolve(
-            success=bool(data.get("success")),
-            error=data.get("error"),
-            username=event.get("username"),
-        )
 
-    notify_app = build_notify_app(on_session_expired, on_session_expiring_soon, on_mfa_result)
+async def on_session_expiring_soon(event: dict[str, Any]) -> None:
+    username = event.get("username", "unknown account")
+    text = session_expiring_soon_text(username, event.get("message", ""))
+    for chat_id in config.allowed_chat_ids:
+        await bot.send_message(chat_id, text, reply_markup=force_reauth_keyboard(username))
+
+
+async def on_mfa_result(event: dict[str, Any]) -> None:
+    data = event.get("data", {})
+    waiter.resolve(
+        success=bool(data.get("success")),
+        error=data.get("error"),
+        username=event.get("username"),
+    )
+
+
+notify_app = build_notify_app(on_session_expired, on_session_expiring_soon, on_mfa_result)
 ```
 
 - [ ] **Step 2: Delete the obsolete polling module and its test**

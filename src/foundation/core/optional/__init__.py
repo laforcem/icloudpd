@@ -1,4 +1,5 @@
-from typing import Callable, TypeVar
+from collections.abc import Callable
+from typing import TypeVar
 
 _Tin = TypeVar("_Tin")
 _Tin2 = TypeVar("_Tin2")

@@ -4,8 +4,9 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from requests import Response
@@ -220,8 +221,6 @@ def test_core_single_run_publishes() -> None:
             MagicMock(),
             MagicMock(),
             MagicMock(),
-            MagicMock(),
-            MagicMock(),
             registry=r,
         )
     assert code == 0
@@ -249,8 +248,6 @@ def test_core_single_run_auth_failure_clears_slot() -> None:
             global_config,
             user_config,
             {},
-            MagicMock(),
-            MagicMock(),
             MagicMock(),
             MagicMock(),
             MagicMock(),

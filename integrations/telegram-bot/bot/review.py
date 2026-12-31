@@ -170,9 +170,7 @@ _THUMB_CACHE_MAX = 200
 
 
 class ReviewService:
-    def __init__(
-        self, bot: Bot, client: ControlClient, allowed_chat_ids: frozenset[int]
-    ) -> None:
+    def __init__(self, bot: Bot, client: ControlClient, allowed_chat_ids: frozenset[int]) -> None:
         self._bot = bot
         self._client = client
         self._allowed = allowed_chat_ids
